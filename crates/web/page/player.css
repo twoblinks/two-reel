@@ -1,0 +1,8 @@
+/* gpui's canvas fills the page; the colour shows until it draws. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1d2127;
+}

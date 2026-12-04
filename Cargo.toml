@@ -1,0 +1,75 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/twoblinks/two-reel"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+# gpui from the `gpui-pre` snapshots of Zed's crates, the version that
+# gpui-component (the UI components of gpui-kit.com) is built against: bump
+# all three together. The features that only native builds have
+# (`test-support`, the headless renderer that renders frames without a
+# window; the platforms' own) are the harness's, for targets other than
+# wasm: gpui's `test-support` does not build for the browser.
+gpui = { package = "gpui-pre", version = "=0.3.15" }
+# Without `multithreaded`: in the browser it needs a nightly toolchain and
+# a cross-origin isolated page.
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", default-features = false }
+# The preview's controls: gpui-kit's styled components and icons
+# (AGENTS.md, "UI components"). Its `gpui-pre` is the `gpui` above.
+gpui-kit = { version = "=0.12.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+# Local dates for default file names; gpui-kit's version.
+jiff = "1"
+# The PNG of `frame`; gpui's version.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Killing an export's process group (the render and its ffmpeg) on Unix.
+rustix = { version = "1", features = ["process"] }
+# Quoting command lines shown for copying (`--set`, the export).
+shlex = "2"
+# The UI theme (crates/harness/assets/theme.json).
+serde_json = "1"
+two-reel = { path = "crates/harness", version = "0.1.0" }
+two-reel-motion = { path = "crates/motion", version = "0.1.0" }
+two-reel-web = { path = "crates/web", version = "0.1.0" }
+# The browser player (two-reel-web): the versions gpui-pre-web uses.
+# `=`: wasm-bindgen's command line (wasm-bindgen-cli) must be the same version.
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+web-time = "1.1"
+async-channel = "2.5"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+as_conversions = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# gpui is slow without optimisation; the animations' own crates stay fast
+# to rebuild.
+[profile.dev.package."*"]
+debug = false
+opt-level = 2

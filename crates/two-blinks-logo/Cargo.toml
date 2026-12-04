@@ -1,0 +1,21 @@
+[package]
+name = "two-blinks-logo"
+description = "The Two Blinks logo: the mark blinks twice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+gpui.workspace = true
+two-reel.workspace = true
+two-reel-motion.workspace = true
+
+# In the browser, the player instead of the command line.
+[target.'cfg(target_family = "wasm")'.dependencies]
+two-reel-web.workspace = true
+
+[lints]
+workspace = true

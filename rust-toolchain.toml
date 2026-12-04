@@ -1,0 +1,5 @@
+# The Rust version the crates are built and checked with.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt", "rust-src"]

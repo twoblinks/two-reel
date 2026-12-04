@@ -1,0 +1,11 @@
+[package]
+name = "two-reel-motion"
+description = "Movement over time for animations: CSS-style easing and keyframes, values that interpolate, step tracks, beats with holds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

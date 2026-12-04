@@ -1,0 +1,14 @@
+target/
+.direnv/
+result
+result-*
+# Agent workspaces and working files
+.worktrees/
+.claude/worktrees/
+.scratch/
+# Rendered videos and frames
+*.mp4
+*.mov
+*.partial
+*.png
+!crates/*/assets/**

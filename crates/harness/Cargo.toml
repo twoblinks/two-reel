@@ -1,0 +1,45 @@
+[package]
+name = "two-reel"
+description = "Preview and render animations made with gpui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+gpui.workspace = true
+image.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
+shlex.workspace = true
+# The beats of a scene and their holds (`params::holds`).
+two-reel-motion.workspace = true
+
+# Only what does not build for the browser is native only: the harness's
+# command line, preview, renderer and export are behind
+# cfg(not(target_family = "wasm")), and on wasm it is the animations'
+# common part (`Animation`, `Backdrop`, the settings) for the
+# player, two-reel-web. Few entries here: crate2nix resolves features
+# differently once a dependency is target-specific, and the native builds
+# should stay those of the workspace without wasm.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+# `test-support`: the headless renderer (HeadlessAppContext); it pulls in
+# proptest and getrandom 0.4, which do not build for the browser.
+gpui = { workspace = true, features = ["test-support"] }
+# `runtime_shaders`: macOS compiles the Metal shaders when the program
+# starts, so that building needs no Xcode (Nix's sandbox has none).
+# `wayland`, `x11`: windows on Linux, and the real text system (without
+# them gpui shapes and draws no text there).
+gpui_platform = { workspace = true, features = ["test-support", "runtime_shaders", "font-kit", "wayland", "x11"] }
+# The preview's controls; its rust-i18n pulls in encoding_rs, which
+# buildRustCrate does not build for wasm.
+gpui-kit.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[lints]
+workspace = true
