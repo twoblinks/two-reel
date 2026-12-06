@@ -226,7 +226,7 @@ The dev shell ([nix/](nix/), with [Nix](https://nixos.org/) and
 [direnv](https://direnv.net/): `direnv allow` once) has the Rust toolchain,
 gpui's libraries, ffmpeg, the linters and `menu`, which lists its
 commands; `nix flake check "git+file:$PWD?dir=nix"` builds and tests
-everything as CI does. Its features and the coding agents' rules
+everything. Its features and the coding agents' rules
 (AGENTS.md) come from the shared
 [conventions](https://github.com/twoblinks/conventions).
 
@@ -234,7 +234,8 @@ The dev container ([.devcontainer/](.devcontainer/devcontainer.json))
 has Nix and direnv, which load the dev shell in it, and the coding agents.
 VS Code's "Reopen in Container" starts it; from the dev shell on the host,
 `devc` does (`devc --help`). The image is built with Nix, so the host needs
-Nix and Docker or Podman.
+Nix and Docker or Podman; on a Mac also a Linux builder for Nix, such as
+nix-darwin's `nix.linux-builder`.
 
 This repository is published from a private monorepo, where its history
 continues and its CI runs; it has no CI of its own. A pull request here

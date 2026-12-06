@@ -44,8 +44,10 @@ in
       ...
     }:
     let
-      inherit (config.twoReel) animations;
       src = config.twoReel.workspaceRoot;
+      # No pages where the evaluation sees only nix/ (`path:./nix`, as
+      # direnv's): the workspace is not there.
+      animations = lib.optionals (builtins.pathExists (src + "/Cargo.nix")) config.twoReel.animations;
       toolchain = config.conventions.rust.targetToolchain;
       wasmPkgs = import inputs.nixpkgs {
         localSystem = system;
