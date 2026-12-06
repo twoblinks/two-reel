@@ -50,3 +50,16 @@ The preview's controls are [gpui-kit](https://gpui-kit.com)'s
   licence with `cargo deny check`.
 - Check a change to the preview by looking at screenshots of its window,
   including the states a change touches (an open popover, a hover).
+
+<!-- conventions:begin -->
+## Shared conventions
+
+This project follows shared conventions from https://github.com/twoblinks/conventions
+(layers: general). Run this at the start of a session and follow its output:
+
+```sh
+nix --extra-experimental-features 'nix-command flakes' run 'git+https://github.com/twoblinks/conventions?dir=nix#conventions' -- sync --url https://github.com/twoblinks/conventions general
+```
+
+Claude Code runs it automatically (SessionStart hook).
+<!-- conventions:end -->

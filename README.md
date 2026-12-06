@@ -15,7 +15,8 @@ plays them in the browser.
 ## Building
 
 Rust as `rust-toolchain.toml` names it (rustup picks it up), and
-[ffmpeg](https://ffmpeg.org/) on `PATH` for `render`.
+[ffmpeg](https://ffmpeg.org/) on `PATH` for `render`. Or the dev shell,
+which has all of it ([Development](#development)).
 
 - **Linux**: `pkg-config` and the development files of fontconfig,
   freetype, libxkbcommon, libxcb, libX11 and Wayland; at run time the
@@ -220,6 +221,21 @@ rest. To move on: take the `gpui-pre` version of the new gpui-kit release,
 change all three, then `cargo update`.
 
 ## Development
+
+The dev shell ([nix/](nix/), with [Nix](https://nixos.org/) and
+[direnv](https://direnv.net/): `direnv allow` once) has the Rust toolchain,
+gpui's libraries, ffmpeg, the linters and `menu`, which lists its
+commands; `nix flake check "git+file:$PWD?dir=nix"` builds and tests
+everything. Its features and the coding agents' rules
+(AGENTS.md) come from the shared
+[conventions](https://github.com/twoblinks/conventions).
+
+The dev container ([.devcontainer/](.devcontainer/devcontainer.json))
+has Nix and direnv, which load the dev shell in it, and the coding agents.
+VS Code's "Reopen in Container" starts it; from the dev shell on the host,
+`devc` does (`devc --help`). The image is built with Nix, so the host needs
+Nix and Docker or Podman; on a Mac also a Linux builder for Nix, such as
+nix-darwin's `nix.linux-builder`.
 
 This repository is published from a private monorepo, where its history
 continues and its CI runs; it has no CI of its own. A pull request here
