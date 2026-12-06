@@ -1,0 +1,17 @@
+{
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "mkhl.direnv",
+        "jnoortheen.nix-ide",
+        "rust-lang.rust-analyzer"
+      ]
+    }
+  },
+  "image": "two-reel:latest",
+  "initializeCommand": "nix run \"git+file:${localWorkspaceFolder}?dir=nix#devc\" -- build",
+  "mounts": [
+    "source=two-reel-nix,target=/nix,type=volume"
+  ],
+  "name": "two-reel"
+}
