@@ -29,6 +29,15 @@
 # so that cannot be corrected here; no build script in the workspace reads
 # them for wasm.
 #
+# The crates build with the workspace's release profile when the native
+# build does (`conventions.rust.workspace.applyCargoProfiles`; null: when
+# the root Cargo.toml has a `[profile.release]` table): Cargo.nix applies
+# it, as the conventions' crate2nixWorkspace does, and the crates build
+# with the overlay's buildRustCrateForProfiles. For wasm32 the standard
+# profile (no LTO, `strip = "none"`, overflow checks) passes no `-C
+# panic`: the target's default, abort, applies. The native build's check
+# `cargo-profile` checks the profile and Cargo.nix.
+#
 # Uses the importing flake's inputs `nixpkgs` and `conventions`.
 { inputs, lib, ... }:
 let
@@ -76,16 +85,41 @@ in
           );
         override = args: forWasm (buildRustCrate.override args);
       };
-      cargoNix = import (src + "/Cargo.nix") {
-        pkgs = wasmPkgs;
-        stdenv = wasmPkgs.stdenvNoCC;
-        buildRustCrateForPkgs =
-          p:
-          if p.stdenv.hostPlatform.isWasm then
-            forWasm (p.buildRustCrate.override { stdenv = p.stdenvNoCC; })
-          else
-            p.buildRustCrate;
-      };
+      # As crate2nixWorkspace's `applyCargoProfiles`.
+      profilesSetting = config.conventions.rust.workspace.applyCargoProfiles or null;
+      profilesOn =
+        if profilesSetting != null then
+          profilesSetting
+        else
+          (lib.importTOML (src + "/Cargo.toml")).profile or { } ? release;
+      cargoNixFunction = import (src + "/Cargo.nix");
+      profileArgs = lib.optionalAttrs profilesOn (
+        assert lib.assertMsg (wasmPkgs ? buildRustCrateForProfiles)
+          "web.nix: the conventions' overlays.rust has no buildRustCrateForProfiles, which building with the workspace's `[profile.release]` needs: update the `conventions` input";
+        assert lib.assertMsg ((builtins.functionArgs cargoNixFunction) ? applyCargoProfiles)
+          "web.nix: ${toString src}/Cargo.nix has no `applyCargoProfiles` argument: regenerate it with a crate2nix that supports Cargo profiles";
+        {
+          applyCargoProfiles = true;
+          cargoProfileDefaults = true;
+          cargoProfile = "release";
+        }
+      );
+      cargoNix = cargoNixFunction (
+        {
+          pkgs = wasmPkgs;
+          stdenv = wasmPkgs.stdenvNoCC;
+          buildRustCrateForPkgs =
+            p:
+            let
+              buildRustCrate = if profilesOn then p.buildRustCrateForProfiles else p.buildRustCrate;
+            in
+            if p.stdenv.hostPlatform.isWasm then
+              forWasm (buildRustCrate.override { stdenv = p.stdenvNoCC; })
+            else
+              buildRustCrate;
+        }
+        // profileArgs
+      );
       # wasm-bindgen's command line must be the version of the crate
       # (Cargo.lock, pinned with `=` in Cargo.toml).
       wasmBindgen = pkgs.wasm-bindgen-cli_0_2_130;
