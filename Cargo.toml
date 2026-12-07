@@ -65,6 +65,15 @@ todo = "warn"
 unimplemented = "warn"
 as_conversions = "warn"
 
+[profile.release]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = true
+lto = false
+codegen-units = 16
+strip = "none"
+
 [profile.dev]
 debug = "line-tables-only"
 
