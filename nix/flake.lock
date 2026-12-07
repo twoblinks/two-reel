@@ -42,10 +42,10 @@
       },
       "locked": {
         "dir": "nix",
-        "lastModified": 1796608766,
-        "narHash": "sha256-gGBYLJ2qoIHeVIs0mg576X+R/y88M7QHKYnwzmX04mk=",
+        "lastModified": 1796652297,
+        "narHash": "sha256-4CygzP5JswNx81AsCN4shCbMqCK2WBn3sc3CJJ/Y7UM=",
         "ref": "refs/heads/main",
-        "rev": "da5c344d92baa745951bfee5323674604d52565e",
+        "rev": "eaebe2d353bd16e42de65f39e10850d746ddd0c5",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/twoblinks/conventions"
