@@ -9,7 +9,7 @@
     }
   },
   "image": "two-reel:latest",
-  "initializeCommand": "nix run \"git+file:${localWorkspaceFolder}?dir=nix#devc\" -- build",
+  "initializeCommand": "if command -v nix > /dev/null; then nix run \"git+file:${localWorkspaceFolder}?dir=nix#devc\" -- build; else sh \"${localWorkspaceFolder}/.devcontainer/initialize.sh\" \"${localWorkspaceFolder}\"; fi",
   "mounts": [
     "source=two-reel-nix,target=/nix,type=volume"
   ],
