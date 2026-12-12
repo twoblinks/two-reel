@@ -119,6 +119,18 @@ in
               buildRustCrate;
         }
         // profileArgs
+        # A Cargo.nix generated with crate2nixConfig's base config
+        # (crate2nix.json) takes crate2nix's config library. The wasm build
+        # keeps crate2nix 0.15's defaults: the base config's settings
+        # (feature unification, profiles, cap-lints) are not chosen here.
+        // lib.optionalAttrs ((builtins.functionArgs cargoNixFunction) ? crate2nixLib) (
+          assert lib.assertMsg (wasmPkgs ? crate2nixConfigLib)
+            "web.nix: the conventions' overlays.rust has no crate2nixConfigLib, which ${toString src}/Cargo.nix needs: update the `conventions` input";
+          {
+            crate2nixLib = { inherit (wasmPkgs) crate2nixConfigLib; };
+            crate2nixConfig = [ { baseConfig = lib.mkOverride 999 null; } ];
+          }
+        )
       );
       # wasm-bindgen's command line must be the version of the crate
       # (Cargo.lock, pinned with `=` in Cargo.toml).
