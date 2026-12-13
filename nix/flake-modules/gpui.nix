@@ -173,12 +173,14 @@
               '';
             };
         }
-        # buildRustCrate does not set CARGO_CFG_TARGET_HAS_ATOMIC and
+        # The conventions' buildRustCrate before `defaultTargetCfgFromRustc`
+        # does not set CARGO_CFG_TARGET_HAS_ATOMIC and
         # CARGO_CFG_TARGET_FEATURE, which cargo gives every build script:
         # wgpu's then see a target without atomics and take portable-atomic,
         # which Cargo.nix leaves out for a target with 64-bit atomics. The
         # values of rustc's cfg of the host (web-target-cfg.sh, as web.nix
-        # sets them for wasm).
+        # sets them for wasm). TODO: drop once standalone/nix/flake.lock
+        # pins conventions with it.
         // lib.genAttrs [ "wgpu" "wgpu-core" "wgpu-hal" ] (
           name: attrs:
           let

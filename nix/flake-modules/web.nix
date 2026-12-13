@@ -17,9 +17,10 @@
 # a C compiler for wasm would build one. Build scripts and proc macros
 # build for the host, as in any cross build.
 #
-# buildRustCrate does not tell build scripts the target's atomics and
-# features (`CARGO_CFG_TARGET_HAS_ATOMIC`, `CARGO_CFG_TARGET_FEATURE`,
-# which cargo sets): wgpu-hal's would take wasm for a target without
+# The conventions' buildRustCrate before `defaultTargetCfgFromRustc` does
+# not tell build scripts the target's atomics and features
+# (`CARGO_CFG_TARGET_HAS_ATOMIC`, `CARGO_CFG_TARGET_FEATURE`, which cargo
+# sets): wgpu-hal's would take wasm for a target without
 # atomics, wasm-bindgen's would leave out the reference-types code that
 # wasm-bindgen's command line needs. The wasm crates export them from
 # rustc's cfg of the target (web-target-cfg.sh) in `preConfigure`: a crate
@@ -28,6 +29,10 @@
 # `unix` (CARGO_CFG_TARGET_FAMILY, CARGO_CFG_UNIX), after `preConfigure`,
 # so that cannot be corrected here; no build script in the workspace reads
 # them for wasm.
+#
+# TODO: drop web-target-cfg.sh once standalone/nix/flake.lock pins
+# conventions with `defaultTargetCfgFromRustc`: its values then replace
+# the script's.
 #
 # The crates build with the workspace's release profile when the native
 # build does (`conventions.rust.workspace.applyCargoProfiles`; null: when
