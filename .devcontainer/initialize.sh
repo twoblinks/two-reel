@@ -44,9 +44,7 @@ exec docker run --rm \
   --env GIT_CONFIG_COUNT=1 \
   --env GIT_CONFIG_KEY_0=safe.directory \
   --env "GIT_CONFIG_VALUE_0=*" \
-  --env "NIX_CONFIG=extra-experimental-features = nix-command flakes
-extra-substituters = https://cache.numtide.com
-extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=" \
+  --env "NIX_CONFIG=extra-experimental-features = nix-command flakes" \
   --workdir "$workspace" \
   nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470 \
   sh -c 'flake="git+file:$0?dir=$1"
