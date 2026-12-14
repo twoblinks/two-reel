@@ -124,10 +124,14 @@ in
               buildRustCrate;
         }
         // profileArgs
-        # A Cargo.nix generated with crate2nixConfig's base config
-        # (crate2nix.json) takes crate2nix's config library. The wasm build
-        # keeps crate2nix 0.15's defaults: the base config's settings
-        # (feature unification, profiles, cap-lints) are not chosen here.
+        # The wasm build keeps crate2nix 0.15's defaults: the base config's
+        # settings (feature unification, profiles, cap-lints) of
+        # crate2nix-config.nix are not chosen here.
+        // lib.optionalAttrs ((builtins.functionArgs cargoNixFunction) ? crate2nixConfig) {
+          crate2nixConfig = [ { baseConfig = lib.mkOverride 999 null; } ];
+        }
+        # A Cargo.nix generated without crate2nix's library
+        # (crate2nix-generate.json) takes it.
         // lib.optionalAttrs ((builtins.functionArgs cargoNixFunction) ? crate2nixLib) (
           assert lib.assertMsg (wasmPkgs ? crate2nixConfigLib)
             "web.nix: the conventions' overlays.rust has no crate2nixConfigLib, which ${toString src}/Cargo.nix needs: update the `conventions` input";
@@ -136,7 +140,6 @@ in
               inherit (wasmPkgs) crate2nixConfigLib;
             }
             // lib.optionalAttrs ((wasmPkgs.cargoNixLib or null) != null) { inherit (wasmPkgs) cargoNixLib; };
-            crate2nixConfig = [ { baseConfig = lib.mkOverride 999 null; } ];
           }
         )
       );
