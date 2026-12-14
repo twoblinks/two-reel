@@ -132,7 +132,10 @@ in
           assert lib.assertMsg (wasmPkgs ? crate2nixConfigLib)
             "web.nix: the conventions' overlays.rust has no crate2nixConfigLib, which ${toString src}/Cargo.nix needs: update the `conventions` input";
           {
-            crate2nixLib = { inherit (wasmPkgs) crate2nixConfigLib; };
+            crate2nixLib = {
+              inherit (wasmPkgs) crate2nixConfigLib;
+            }
+            // lib.optionalAttrs ((wasmPkgs.cargoNixLib or null) != null) { inherit (wasmPkgs) cargoNixLib; };
             crate2nixConfig = [ { baseConfig = lib.mkOverride 999 null; } ];
           }
         )
