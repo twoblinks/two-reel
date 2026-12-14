@@ -114,7 +114,7 @@
       # binary (the animations, the programs, the tests of the harness and
       # of `linkingCrates`) links them. macOS:
       # every crate compiles and links against the SDK.
-      # Fails on a Cargo.nix without the argument (the released crate2nix 0.15.0's),
+      # Fails on a Cargo.nix without the setting (the released crate2nix 0.15.0's),
       # rather than building each member's dependencies on their own.
       conventions.rust.workspace.featureUnification = "workspace";
       conventions.rust.workspace.crateOverrides =

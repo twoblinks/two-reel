@@ -98,11 +98,16 @@ in
         else
           (lib.importTOML (src + "/Cargo.toml")).profile or { } ? release;
       cargoNixFunction = import (src + "/Cargo.nix");
-      profileArgs = lib.optionalAttrs profilesOn (
+      cargoNixArgs = builtins.functionArgs cargoNixFunction;
+      takesConfig = cargoNixArgs ? crate2nixConfig;
+      # Arguments of Cargo.nix up to nix-community/crate2nix#631, options
+      # of its `crate2nixConfig` after it.
+      takesProfileArgs = cargoNixArgs ? applyCargoProfiles;
+      profileSettings = lib.optionalAttrs profilesOn (
         assert lib.assertMsg (wasmPkgs ? buildRustCrateForProfiles)
           "web.nix: the conventions' overlays.rust has no buildRustCrateForProfiles, which building with the workspace's `[profile.release]` needs: update the `conventions` input";
-        assert lib.assertMsg ((builtins.functionArgs cargoNixFunction) ? applyCargoProfiles)
-          "web.nix: ${toString src}/Cargo.nix has no `applyCargoProfiles` argument: regenerate it with a crate2nix that supports Cargo profiles";
+        assert lib.assertMsg (takesProfileArgs || takesConfig)
+          "web.nix: ${toString src}/Cargo.nix has neither `crate2nixConfig` nor an `applyCargoProfiles` argument: regenerate it with a crate2nix that supports Cargo profiles";
         {
           applyCargoProfiles = true;
           cargoProfileDefaults = true;
@@ -123,16 +128,21 @@ in
             else
               buildRustCrate;
         }
-        // profileArgs
+        // lib.optionalAttrs takesProfileArgs profileSettings
         # The wasm build keeps crate2nix 0.15's defaults: the base config's
         # settings (feature unification, profiles, cap-lints) of
-        # crate2nix-config.nix are not chosen here.
-        // lib.optionalAttrs ((builtins.functionArgs cargoNixFunction) ? crate2nixConfig) {
-          crate2nixConfig = [ { baseConfig = lib.mkOverride 999 null; } ];
+        # crate2nix-config.nix are not chosen here. The profile's settings
+        # as a module have a passed argument's priority (10), so that they
+        # beat crate2nix-config.nix's as the arguments did.
+        // lib.optionalAttrs takesConfig {
+          crate2nixConfig = [
+            { baseConfig = lib.mkOverride 999 null; }
+          ]
+          ++ lib.optional (!takesProfileArgs) (lib.mapAttrs (_: lib.mkOverride 10) profileSettings);
         }
         # A Cargo.nix generated without crate2nix's library
         # (crate2nix-generate.json) takes it.
-        // lib.optionalAttrs ((builtins.functionArgs cargoNixFunction) ? crate2nixLib) (
+        // lib.optionalAttrs (cargoNixArgs ? crate2nixLib) (
           assert lib.assertMsg (wasmPkgs ? crate2nixConfigLib)
             "web.nix: the conventions' overlays.rust has no crate2nixConfigLib, which ${toString src}/Cargo.nix needs: update the `conventions` input";
           {

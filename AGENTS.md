@@ -23,7 +23,7 @@ them to video and plays them in the browser (README.md).
   `deny.toml`: permissive and weak copyleft, no GPL).
 - After changing `Cargo.lock`: `crate2nix generate` with a crate2nix
   newer than 0.15.0 (the committed `Cargo.nix` takes
-  `featureUnification`), for Nix builds with one derivation per crate.
+  `crate2nixConfig`), for Nix builds with one derivation per crate.
 - Silence a lint with `#[expect(lint, reason = "...")]` on the smallest
   item, not `allow`.
 - Keep the crates free of any one project's characters, branding or
