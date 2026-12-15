@@ -36199,10 +36199,10 @@ rec {
       };
       "rustls" = rec {
         crateName = "rustls";
-        version = "0.23.46";
+        version = "0.23.49";
         edition = "2021";
         readme = "README.md";
-        sha256 = "1pwg7i8drr70374amj96952cils9mpwyijd5rx1mqdp9q3c3pqa8";
+        sha256 = "07y1psv5wmsissblqkid6vmzhrfyxjiiqclzkjsaawjc8ag5cl2g";
         dependencies = [
           {
             name = "once_cell";
