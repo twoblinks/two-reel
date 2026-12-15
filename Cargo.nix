@@ -59,360 +59,137 @@ let
     let
       loaded = crate2nixLib.cargoNixLib or { };
     in
-    if (loaded.interfaceVersion or null) == 1 then
+    if (loaded.interfaceVersion or null) == 2 then
       loaded
     else
-      throw "crate2nix: this Cargo.nix needs crate2nix's library (`crate2nixLib.cargoNixLib`) with interface version 1, `crate2nixLib` has ${
+      throw "crate2nix: this Cargo.nix needs crate2nix's library (`crate2nixLib.cargoNixLib`) with interface version 2, `crate2nixLib` has ${
         toString (loaded.interfaceVersion or "none")
       }: pass the library of a compatible crate2nix, or generate this file again with the crate2nix whose library you pass.";
 
-  crate2nixConfigLib = cargoNixLib.crate2nixConfigLib { inherit lib; };
+  # The attributes of this file, see `cargoNix` in crate2nix's library
+  # (cargo-nix.nix):
+  #
+  # * "public" attributes that we attempt to keep stable with new versions of
+  #   crate2nix: `rootCrate` (if there is a root crate), `workspaceMembers`,
+  #   `checks`, `allWorkspaceMembersChecks`, `allWorkspaceMembers`,
+  #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
+  #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
+  # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
+  #   `build` (override the features with
+  #   `build.override { features = [ "default" "feature1" ... ]; }`),
+  #   `testBuildOnly` (the test executables, not run, overridable like
+  #   `build`), `checks` (those that crate2nixConfig enables, e.g.
+  #   `checks.tests`), `runTests` (runs selected tests of `testBuildOnly`,
+  #   e.g. `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`),
+  #   `testRunner` (runs the tests in the crate's directory in your
+  #   checkout, e.g. to update snapshots) and `debug` (debug support which
+  #   might change between releases).
+  # * `internal`: "private" attributes that may change in every new version
+  #   of crate2nix.
+  cargoNix = cargoNixLib.cargoNix {
+    inherit cargoNixArgs;
+    args = {
+      inherit
+        pkgs
+        fetchurl
+        lib
+        stdenv
+        buildRustCrateForPkgs
+        defaultCrateOverrides
+        rootFeatures
+        strictDeprecation
+        targetFeatures
+        extraTargetFlags
+        release
+        crate2nixConfig
+        crate2nixConfigFile
+        ;
+    };
 
-  # The modules of `crate2nixConfig` of users: the file's, then the
-  # argument's.
-  crate2nixConfigUserModules =
-    lib.optional (
-      crate2nixConfigFile != null
-      && (
-        builtins.pathExists crate2nixConfigFile
-        # A missing default file is fine, a passed one isn't.
-        || (
-          cargoNixArgs ? crate2nixConfigFile
-          && throw "crate2nix: crate2nixConfigFile ${toString crate2nixConfigFile} does not exist."
-        )
-      )
-    ) crate2nixConfigFile
-    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+    # The local crates are next to this file.
+    localCratesSrc = path: ./. + path;
 
-  # Whether there are such modules. Without, nothing is evaluated.
-  crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
-
-  # The values of the options for settings of the whole build
-  # (`crate2nixConfigLib.argumentOptions`) without modules, and their
-  # defaults with modules: the arguments of this file that are options, and
-  # the defaults of the others.
-  crate2nixConfigArguments = {
-    inherit
-      rootFeatures
-      targetFeatures
-      extraTargetFlags
-      buildRustCrateForPkgs
-      defaultCrateOverrides
-      ;
-    # How the features of dependencies are unified between workspace
-    # members, see the `featureUnification` option.
-    featureUnification = "package";
     # Cargo's feature resolver version, read from Cargo.toml (`resolver`,
     # else implied by the edition).
     resolverVersion = "3";
-    cargoProfile = null;
-    cargoProfiles = { };
-    applyCargoProfiles = null;
-    cargoProfileDefaults = false;
-    dotCargoConfig = null;
-    # The local crates are next to this file.
-    localCratesSrc = path: ./. + path;
-    localCratesFileset = null;
-  };
 
-  # The modules, and the arguments as definitions: passed arguments beat
-  # the modules, the modules beat the defaults. nixpkgs' crate overrides of
-  # `pkgs`, which `callPackage` always passes, count as not passed. The
-  # deprecated `release` decides the profile if `cargoProfile` is null:
-  # passed, it beats the modules' `cargoProfile`.
-  crate2nixConfigModules = crate2nixConfigUserModules ++ [
-    (crate2nixConfigLib.argumentsModule {
-      values = crate2nixConfigArguments;
-      passed = builtins.mapAttrs (name: value: cargoNixArgs ? ${name}) crate2nixConfigArguments // {
-        cargoProfile = cargoNixArgs ? release;
-        defaultCrateOverrides =
-          cargoNixArgs ? defaultCrateOverrides
-          && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);
-      };
-    })
-  ];
-
-  # The evaluated modules for the package set of the target.
-  crate2nixConfigTargetEvaluation = crate2nixConfigLib.evaluate {
-    modules = crate2nixConfigModules;
-    inherit pkgs;
-  };
-
-  # The values of the arguments that are options: from the config, if there
-  # are modules.
-  crate2nixConfigArgumentValues =
-    if crate2nixConfigUsed then
-      crate2nixConfigLib.argumentValues crate2nixConfigTargetEvaluation.config
-    else
-      crate2nixConfigArguments;
-in
-let
-  inherit (crate2nixConfigArgumentValues)
-    rootFeatures
-    featureUnification
-    resolverVersion
-    cargoProfile
-    cargoProfiles
-    applyCargoProfiles
-    cargoProfileDefaults
-    targetFeatures
-    extraTargetFlags
-    dotCargoConfig
-    localCratesSrc
-    localCratesFileset
-    buildRustCrateForPkgs
-    defaultCrateOverrides
-    ;
-
-  # The functions of crate2nix's library for the data of this file
-  # (`internal`).
-  internalLibrary =
-    internal:
-    cargoNixLib.cargoNixInternal (
-      {
-        inherit
-          pkgs
-          fetchurl
-          lib
-          stdenv
-          buildRustCrateForPkgs
-          defaultCrateOverrides
-          strictDeprecation
-          rootFeatures
-          featureUnification
-          targetFeatures
-          extraTargetFlags
-          release
-          cargoProfile
-          cargoProfiles
-          applyCargoProfiles
-          cargoProfileDefaults
-          resolverVersion
-          localCratesFileset
-          dotCargoConfig
-          crate2nixConfigModules
-          crate2nixConfigUsed
-          crate2nixConfigTargetEvaluation
-          crate2nixConfigLib
-          ;
-        inherit (internal)
-          crates
-          workspaceMemberIds
-          profilesFromCargoToml
-          dotCargoConfigDirs
-          dotCargoConfigLib
-          ;
-        buildRustCrate = null;
-      }
-      # Only where it's used: a library without the argument (and without
-      # featureUnification = "metadata") still takes this file otherwise.
-      // lib.optionalAttrs (featureUnification == "metadata") {
-        inherit (internal) cargoMetadataFeatureOptions;
-      }
-    );
-in
-rec {
-  #
-  # "public" attributes that we attempt to keep stable with new versions of crate2nix.
-  #
-
-  # Refer your crate build derivation by name here.
-  # You can override the features with
-  # workspaceMembers."${crateName}".build.override { features = [ "default" "feature1" ... ]; }.
-  workspaceMembers = {
-    "two-blinks-logo" = rec {
-      packageId = "two-blinks-logo";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "two-blinks-logo";
-      };
-      # The test executables, not run. Overridable like `build`.
-      testBuildOnly = internal.buildRustCrateWithFeatures {
-        packageId = "two-blinks-logo";
-        buildTests = true;
-      };
-      # The checks that crate2nixConfig enables, e.g. `checks.tests`.
-      checks = internal.memberChecks packageId;
-      # Runs selected tests of `testBuildOnly`, e.g.
-      # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
-      runTests = internal.memberRunTests packageId;
-      # Runs the tests of `testBuildOnly` in the crate's directory in your
-      # checkout, e.g. to update snapshots.
-      testRunner = internal.memberTestRunner packageId;
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "two-reel" = rec {
-      packageId = "two-reel";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "two-reel";
-      };
-      # The test executables, not run. Overridable like `build`.
-      testBuildOnly = internal.buildRustCrateWithFeatures {
-        packageId = "two-reel";
-        buildTests = true;
-      };
-      # The checks that crate2nixConfig enables, e.g. `checks.tests`.
-      checks = internal.memberChecks packageId;
-      # Runs selected tests of `testBuildOnly`, e.g.
-      # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
-      runTests = internal.memberRunTests packageId;
-      # Runs the tests of `testBuildOnly` in the crate's directory in your
-      # checkout, e.g. to update snapshots.
-      testRunner = internal.memberTestRunner packageId;
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "two-reel-motion" = rec {
-      packageId = "two-reel-motion";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "two-reel-motion";
-      };
-      # The test executables, not run. Overridable like `build`.
-      testBuildOnly = internal.buildRustCrateWithFeatures {
-        packageId = "two-reel-motion";
-        buildTests = true;
-      };
-      # The checks that crate2nixConfig enables, e.g. `checks.tests`.
-      checks = internal.memberChecks packageId;
-      # Runs selected tests of `testBuildOnly`, e.g.
-      # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
-      runTests = internal.memberRunTests packageId;
-      # Runs the tests of `testBuildOnly` in the crate's directory in your
-      # checkout, e.g. to update snapshots.
-      testRunner = internal.memberTestRunner packageId;
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "two-reel-web" = rec {
-      packageId = "two-reel-web";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "two-reel-web";
-      };
-      # The test executables, not run. Overridable like `build`.
-      testBuildOnly = internal.buildRustCrateWithFeatures {
-        packageId = "two-reel-web";
-        buildTests = true;
-      };
-      # The checks that crate2nixConfig enables, e.g. `checks.tests`.
-      checks = internal.memberChecks packageId;
-      # Runs selected tests of `testBuildOnly`, e.g.
-      # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
-      runTests = internal.memberRunTests packageId;
-      # Runs the tests of `testBuildOnly` in the crate's directory in your
-      # checkout, e.g. to update snapshots.
-      testRunner = internal.memberTestRunner packageId;
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-  };
-
-  # The checks of all workspace members, for a flake's `checks`:
-  # `"<member>-<check>"`, e.g. `my_server-tests`. Which checks exist is
-  # decided by crate2nixConfig (`checks.<name>.enable`); none without it.
-  checks = internal.flatChecks workspaceMembers;
-
-  # The checks of all workspace members in one derivation that links them,
-  # e.g. `nix build -f Cargo.nix allWorkspaceMembersChecks`.
-  #
-  # `allWorkspaceMembersChecks.checks` are the same derivations as `checks`,
-  # by the same names, but all members share the derivations of the crates
-  # they have in common, also between the builds and the tests of a member
-  # (`internal.sharedMemberChecks`). That makes evaluating all checks much
-  # cheaper with featureUnification = "package", e.g. for `nix flake check`
-  # with `checks = cargoNix.allWorkspaceMembersChecks.checks;`, but
-  # evaluating any one of them evaluates the crate graphs of all members:
-  # to build a single check, `checks` is faster.
-  allWorkspaceMembersChecks =
-    let
-      checks = internal.sharedMemberChecks (builtins.mapAttrs (_: m: m.packageId) workspaceMembers);
-    in
-    pkgs.linkFarm "all-workspace-members-checks" checks // { inherit checks; };
-
-  # A derivation that joins the outputs of all workspace members together.
-  #
-  # `allWorkspaceMembers.members."${crateName}"` is the derivation of a single
-  # member, identical to workspaceMembers."${crateName}".build. All members
-  # share the derivations of the crates they have in common, which makes
-  # evaluating many members much cheaper than evaluating each `.build`:
-  #
-  # * With featureUnification = "workspace", all members' builds share one
-  #   lazily memoized crate table anyway (`internal.workspaceBuiltRustCrates`).
-  # * Otherwise `internal.builtRustCratesForRoots` resolves the features of
-  #   all members and instantiates each distinct crate once; evaluating any
-  #   one member then resolves the dependency graphs of all of them.
-  #
-  # Members use `rootFeatures`; there is no per-member `.override`.
-  allWorkspaceMembers =
-    let
-      members =
-        let
-          builtByPackageId =
-            if featureUnification != "package" then
-              internal.workspaceBuiltRustCrates.build.crates
-            else
-              internal.builtRustCratesForRoots {
-                packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
-                features = rootFeatures;
-                buildRustCrateForPkgsFunc = internal.buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
-                runTests = false;
-              };
-        in
-        builtins.mapAttrs (_: m: builtByPackageId.${m.packageId}) workspaceMembers;
-    in
-    pkgs.symlinkJoin {
-      name = "all-workspace-members";
-      paths = builtins.attrValues members;
-      passthru = { inherit members; };
+    # The workspace members, by name.
+    workspaceMembers = {
+      "two-blinks-logo" = "two-blinks-logo";
+      "two-reel" = "two-reel";
+      "two-reel-motion" = "two-reel-motion";
+      "two-reel-web" = "two-reel-web";
     };
 
-  # The files of a local crate that are part of its source by default, as a
-  # `lib.fileset`. Takes the same argument as `localCratesFileset`, e.g. to
-  # extend it:
-  #
-  #   localCratesFileset = crate: lib.fileset.difference
-  #     (cargoNix.defaultLocalCratesFileset crate)
-  #     (lib.fileset.fileFilter (file: file.hasExt "md") crate.src);
-  inherit (internal) defaultLocalCratesFileset;
+    # The feature options `cargo metadata` resolved the features of this file
+    # with (`resolvedDefaultFeatures`), from the options of `crate2nix
+    # generate`; the features that featureUnification = "metadata" builds.
+    cargoMetadataFeatureOptions = [ "--all-features" ];
 
-  # The evaluated `crate2nixConfig`, for inspection, e.g.
-  # `nix eval -f Cargo.nix crate2nixConfig.crates --apply builtins.attrNames`.
-  crate2nixConfig = internal.crate2nixConfigResolved.config;
+    # The cargo profiles of the workspace with the settings of the
+    # `[profile.*]` sections of the root Cargo.toml, `inherits` resolved.
+    # Cargo's built-in defaults are added with `cargoProfileDefaults`.
+    profilesFromCargoToml = {
+      bench = {
+        codegen-units = 16;
+        debug = false;
+        debug-assertions = false;
+        inherits = "release";
+        lto = false;
+        opt-level = 3;
+        overflow-checks = true;
+        strip = "none";
+      };
+      dev = {
+        debug = "line-tables-only";
+        package = {
+          "*" = {
+            debug = false;
+            opt-level = 2;
+          };
+        };
+      };
+      release = {
+        codegen-units = 16;
+        debug = false;
+        debug-assertions = false;
+        lto = false;
+        opt-level = 3;
+        overflow-checks = true;
+        strip = "none";
+      };
+      test = {
+        debug = "line-tables-only";
+        inherits = "dev";
+        package = {
+          "*" = {
+            debug = false;
+            opt-level = 2;
+          };
+        };
+      };
+    };
 
-  # The settings of `crate2nixConfig` for each crate, merged from the layers
-  # that apply to it, by `"<name>@<version>"` and variant (`normal`,
-  # `buildPlatform`, `tests`, `buildPlatformTests`), e.g.
-  # `nix eval -f Cargo.nix 'crate2nixConfigCrates."serde@1.0.228".normal'`.
-  crate2nixConfigCrates = internal.crate2nixConfigResolved.byCrate;
+    # The directories whose `.cargo/config.toml` is read with
+    # `dotCargoConfig = true`, innermost first: the workspace root and its
+    # parents, as far as they are in the same source.
+    dotCargoConfigDirs = [
+      ./.
+      ../.
+      ../..
+    ];
 
-  # The layers of `crate2nixConfig` (`allCrates`, `localCrates`,
-  # `dependencyCrates`, `crates.<key>`), each evaluated on its own: the
-  # settings as written, before merging them per crate.
-  crate2nixConfigLayers = internal.crate2nixConfigResolved.layers;
-
-  #
-  # "internal" ("private") attributes that may change in every new version of crate2nix.
-  #
-
-  internal = internalLibrary internal // rec {
-    # Build and dependency information for crates.
+    # Build and dependency information for crates (`internal.crates`).
     # Many of the fields are passed one-to-one to buildRustCrate.
     #
     # Noteworthy:
     # * `dependencies`/`buildDependencies`: similar to the corresponding fields for buildRustCrate.
     #   but with additional information which is used during dependency/feature resolution.
+    #   A dependency that is just a string is `{ name = <it>; packageId = <it>; }`.
     # * `resolvedDependencies`: the selected default features reported by cargo - only included for debugging.
     # * `devDependencies` as of now not used by `buildRustCrate` but used to
     #   inject test dependencies into the build (only for the root crate and
     #   workspace members)
-
     crates = {
       "accesskit" = rec {
         crateName = "accesskit";
@@ -458,14 +235,8 @@ rec {
         sha256 = "02mv9rkp3jsrgq8knzskw05c1mj38qkwbkrfkmwn59jf9yfiin29";
         authors = [ "The AccessKit contributors" ];
         dependencies = [
-          {
-            name = "accesskit";
-            packageId = "accesskit";
-          }
-          {
-            name = "accesskit_consumer";
-            packageId = "accesskit_consumer";
-          }
+          "accesskit"
+          "accesskit_consumer"
           {
             name = "atspi-common";
             packageId = "atspi-common";
@@ -476,10 +247,7 @@ rec {
             packageId = "phf 0.14.0";
             features = [ "macros" ];
           }
-          {
-            name = "serde";
-            packageId = "serde";
-          }
+          "serde"
           {
             name = "zvariant";
             packageId = "zvariant";
@@ -497,10 +265,7 @@ rec {
         sha256 = "0gd4zkqgk1y93skadxmqrv1wifm384g3mai7rxn2bg5yyzvlrhnk";
         authors = [ "The AccessKit contributors" ];
         dependencies = [
-          {
-            name = "accesskit";
-            packageId = "accesskit";
-          }
+          "accesskit"
           {
             name = "hashbrown";
             packageId = "hashbrown 0.17.2";
@@ -518,14 +283,8 @@ rec {
         sha256 = "1s3hzbqr6x6bbklx69ldbhsbyyvsq9ik9sx1mr1j3z4hx2g62f8v";
         authors = [ "The AccessKit contributors" ];
         dependencies = [
-          {
-            name = "accesskit";
-            packageId = "accesskit";
-          }
-          {
-            name = "accesskit_consumer";
-            packageId = "accesskit_consumer";
-          }
+          "accesskit"
+          "accesskit_consumer"
           {
             name = "hashbrown";
             packageId = "hashbrown 0.17.2";
@@ -572,14 +331,8 @@ rec {
         sha256 = "03h62xa796xyjgdcrjm62dmrffxgijf6il0faj05fjaz71160c7k";
         authors = [ "The AccessKit contributors" ];
         dependencies = [
-          {
-            name = "accesskit";
-            packageId = "accesskit";
-          }
-          {
-            name = "accesskit_atspi_common";
-            packageId = "accesskit_atspi_common";
-          }
+          "accesskit"
+          "accesskit_atspi_common"
           {
             name = "async-channel";
             packageId = "async-channel";
@@ -601,19 +354,13 @@ rec {
             usesDefaultFeatures = false;
             features = [ "proxies" ];
           }
-          {
-            name = "futures-lite";
-            packageId = "futures-lite";
-          }
+          "futures-lite"
           {
             name = "futures-util";
             packageId = "futures-util";
             optional = true;
           }
-          {
-            name = "serde";
-            packageId = "serde";
-          }
+          "serde"
           {
             name = "zbus";
             packageId = "zbus 5.19.0";
@@ -647,24 +394,15 @@ rec {
         sha256 = "0b518hpk2bs2czcs33zldy4i081hqy0piybkjh1gd7830jyqvx1c";
         authors = [ "The AccessKit contributors" ];
         dependencies = [
-          {
-            name = "accesskit";
-            packageId = "accesskit";
-          }
-          {
-            name = "accesskit_consumer";
-            packageId = "accesskit_consumer";
-          }
+          "accesskit"
+          "accesskit_consumer"
           {
             name = "hashbrown";
             packageId = "hashbrown 0.17.2";
             usesDefaultFeatures = false;
             features = [ "default-hasher" ];
           }
-          {
-            name = "static_assertions";
-            packageId = "static_assertions";
-          }
+          "static_assertions"
           {
             name = "windows";
             packageId = "windows 0.62.2";
@@ -768,14 +506,8 @@ rec {
         sha256 = "1853796anlwp4kqim0s6wm1srl4ib621nm0cl2h3c8klsjkgfsdi";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "cipher";
-            packageId = "cipher";
-          }
+          "cfg-if"
+          "cipher"
           {
             name = "cpufeatures";
             packageId = "cpufeatures 0.2.17";
@@ -820,10 +552,7 @@ rec {
         sha256 = "0q4qj04c25239chnd63x078y7q8lmi25zlksav76kf2xxf8jwazf";
         authors = [ "Tom Kaitchuck <Tom.Kaitchuck@gmail.com>" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "const-random";
             packageId = "const-random";
@@ -863,10 +592,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "version_check";
-            packageId = "version_check";
-          }
+          "version_check"
         ];
         features = {
           "atomic-polyfill" = [
@@ -927,10 +653,7 @@ rec {
         readme = "README.md";
         sha256 = "1186lhb3gb4x6spzw7ff0zcraa8cr9zqk4ldpm5g1vb2ijc0higf";
         dependencies = [
-          {
-            name = "as-slice";
-            packageId = "as-slice";
-          }
+          "as-slice"
         ];
 
       };
@@ -942,10 +665,7 @@ rec {
         sha256 = "16vnf78hvfix5cwzd5xs5a2g6afmgb4h7n6yfsc36bv0r22072fw";
         authors = [ "sarah <>" ];
         dependencies = [
-          {
-            name = "equator";
-            packageId = "equator";
-          }
+          "equator"
         ];
         features = {
           "default" = [ "std" ];
@@ -968,10 +688,7 @@ rec {
           "StackOverflowExcept1on"
         ];
         buildDependencies = [
-          {
-            name = "cc";
-            packageId = "cc";
-          }
+          "cc"
         ];
         features = {
         };
@@ -1038,10 +755,7 @@ rec {
             optional = true;
             usesDefaultFeatures = false;
           }
-          {
-            name = "unicode-width";
-            packageId = "unicode-width";
-          }
+          "unicode-width"
         ];
         features = {
           "default" = [ "std" ];
@@ -1063,14 +777,8 @@ rec {
         readme = "README.md";
         sha256 = "1sw8y7arvc7fhn770i2b1x53pkp25y50gwayl7h135k2jk79gh45";
         dependencies = [
-          {
-            name = "anstyle";
-            packageId = "anstyle";
-          }
-          {
-            name = "anstyle-parse";
-            packageId = "anstyle-parse";
-          }
+          "anstyle"
+          "anstyle-parse"
           {
             name = "anstyle-query";
             packageId = "anstyle-query";
@@ -1082,18 +790,9 @@ rec {
             optional = true;
             target = { target, features }: (target."windows" or false);
           }
-          {
-            name = "colorchoice";
-            packageId = "colorchoice";
-          }
-          {
-            name = "is_terminal_polyfill";
-            packageId = "is_terminal_polyfill";
-          }
-          {
-            name = "utf8parse";
-            packageId = "utf8parse";
-          }
+          "colorchoice"
+          "is_terminal_polyfill"
+          "utf8parse"
         ];
         features = {
           "auto" = [ "dep:anstyle-query" ];
@@ -1172,10 +871,7 @@ rec {
         readme = "README.md";
         sha256 = "08a2hgf1c3xlj2lrs0lyjrnfgwcgml1dmm497n1fyk6qnb0h0b9c";
         dependencies = [
-          {
-            name = "anstyle";
-            packageId = "anstyle";
-          }
+          "anstyle"
           {
             name = "once_cell_polyfill";
             packageId = "once_cell_polyfill";
@@ -1235,10 +931,7 @@ rec {
         sha256 = "199jy040f53mq2a2mr13i2l8vjqa68yv781p7pl6v7r0a5fjp8l4";
         authors = [ "Michal 'vorner' Vaner <vorner@vorner.cz>" ];
         dependencies = [
-          {
-            name = "rustversion";
-            packageId = "rustversion";
-          }
+          "rustversion"
         ];
         features = {
           "internal-test-strategies" = [ "rwlock-strategy" ];
@@ -1254,14 +947,8 @@ rec {
         procMacro = true;
         authors = [ "Luca Barbato <lu_zero@gentoo.org>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -1386,19 +1073,13 @@ rec {
         sha256 = "04gilshi52djppigiy1y65iz05cvcs5japvk4spmyjk4m6m2317v";
         authors = [ "Bilal Elmoussaoui <bil.elmoussaoui@gmail.com>" ];
         dependencies = [
-          {
-            name = "enumflags2";
-            packageId = "enumflags2";
-          }
+          "enumflags2"
           {
             name = "futures-channel";
             packageId = "futures-channel";
             optional = true;
           }
-          {
-            name = "futures-util";
-            packageId = "futures-util";
-          }
+          "futures-util"
           {
             name = "getrandom";
             packageId = "getrandom 0.4.4";
@@ -1557,22 +1238,10 @@ rec {
           "Zeeshan Ali Khan <zeeshanak@gnome.org>"
         ];
         dependencies = [
-          {
-            name = "event-listener";
-            packageId = "event-listener";
-          }
-          {
-            name = "event-listener-strategy";
-            packageId = "event-listener-strategy";
-          }
-          {
-            name = "futures-core";
-            packageId = "futures-core";
-          }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "event-listener"
+          "event-listener-strategy"
+          "futures-core"
+          "pin-project-lite"
         ];
 
       };
@@ -1599,10 +1268,7 @@ rec {
             packageId = "futures-core";
             usesDefaultFeatures = false;
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
         ];
         features = {
           "default" = [ "std" ];
@@ -1633,18 +1299,9 @@ rec {
           "John Nunley <dev@notgull.net>"
         ];
         dependencies = [
-          {
-            name = "async-task";
-            packageId = "async-task";
-          }
-          {
-            name = "concurrent-queue";
-            packageId = "concurrent-queue";
-          }
-          {
-            name = "fastrand";
-            packageId = "fastrand";
-          }
+          "async-task"
+          "concurrent-queue"
+          "fastrand"
           {
             name = "futures-lite";
             packageId = "futures-lite";
@@ -1657,14 +1314,8 @@ rec {
             target = { target, features }: (builtins.elem "wasm" target."family");
             features = [ "std" ];
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
-          {
-            name = "slab";
-            packageId = "slab";
-          }
+          "pin-project-lite"
+          "slab"
         ];
         features = {
         };
@@ -1677,18 +1328,9 @@ rec {
         sha256 = "19m74h62hr13qr6ygvywmsvyn1dvz81797rixwv8cpxgyp89lc9g";
         authors = [ "Stjepan Glavina <stjepang@gmail.com>" ];
         dependencies = [
-          {
-            name = "async-lock";
-            packageId = "async-lock";
-          }
-          {
-            name = "blocking";
-            packageId = "blocking";
-          }
-          {
-            name = "futures-lite";
-            packageId = "futures-lite";
-          }
+          "async-lock"
+          "blocking"
+          "futures-lite"
         ];
 
       };
@@ -1700,14 +1342,8 @@ rec {
         sha256 = "1z16s18bm4jxlmp6rif38mvn55442yd3wjvdfhvx4hkgxf7qlss5";
         authors = [ "Stjepan Glavina <stjepang@gmail.com>" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "concurrent-queue";
-            packageId = "concurrent-queue";
-          }
+          "cfg-if"
+          "concurrent-queue"
           {
             name = "futures-io";
             packageId = "futures-io";
@@ -1719,14 +1355,8 @@ rec {
             packageId = "futures-lite";
             usesDefaultFeatures = false;
           }
-          {
-            name = "parking";
-            packageId = "parking";
-          }
-          {
-            name = "polling";
-            packageId = "polling";
-          }
+          "parking"
+          "polling"
           {
             name = "rustix";
             packageId = "rustix";
@@ -1737,10 +1367,7 @@ rec {
               "std"
             ];
           }
-          {
-            name = "slab";
-            packageId = "slab";
-          }
+          "slab"
           {
             name = "windows-sys";
             packageId = "windows-sys 0.61.2";
@@ -1749,10 +1376,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "autocfg";
-            packageId = "autocfg";
-          }
+          "autocfg"
         ];
         features = {
           "tracing" = [ "dep:tracing" ];
@@ -1776,10 +1400,7 @@ rec {
             packageId = "event-listener-strategy";
             usesDefaultFeatures = false;
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
         ];
         features = {
           "default" = [ "std" ];
@@ -1805,18 +1426,9 @@ rec {
         sha256 = "1xyc5a5vcp3a7h1q2lbfh79wz8136dig4q4x6g4w2ws8ml7h0j5r";
         authors = [ "Stjepan Glavina <stjepang@gmail.com>" ];
         dependencies = [
-          {
-            name = "async-io";
-            packageId = "async-io";
-          }
-          {
-            name = "blocking";
-            packageId = "blocking";
-          }
-          {
-            name = "futures-lite";
-            packageId = "futures-lite";
-          }
+          "async-io"
+          "blocking"
+          "futures-lite"
         ];
 
       };
@@ -1833,10 +1445,7 @@ rec {
             packageId = "async-channel";
             target = { target, features }: ((target."windows" or false) || ("linux" == target."os" or null));
           }
-          {
-            name = "async-io";
-            packageId = "async-io";
-          }
+          "async-io"
           {
             name = "async-lock";
             packageId = "async-lock";
@@ -1857,18 +1466,9 @@ rec {
             packageId = "blocking";
             target = { target, features }: (target."windows" or false);
           }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "event-listener";
-            packageId = "event-listener";
-          }
-          {
-            name = "futures-lite";
-            packageId = "futures-lite";
-          }
+          "cfg-if"
+          "event-listener"
+          "futures-lite"
           {
             name = "rustix";
             packageId = "rustix";
@@ -1943,14 +1543,8 @@ rec {
             packageId = "atomic-waker";
             target = { target, features }: (target."windows" or false);
           }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "futures-core";
-            packageId = "futures-core";
-          }
+          "cfg-if"
+          "futures-core"
           {
             name = "futures-io";
             packageId = "futures-io";
@@ -2014,14 +1608,8 @@ rec {
         procMacro = true;
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -2116,18 +1704,9 @@ rec {
         readme = "README.md";
         sha256 = "0ggn55dgk2wz18spjx00gfkyfg747z8rlhhn6009h33lamqn3i90";
         dependencies = [
-          {
-            name = "enumflags2";
-            packageId = "enumflags2";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-          }
-          {
-            name = "static_assertions";
-            packageId = "static_assertions";
-          }
+          "enumflags2"
+          "serde"
+          "static_assertions"
           {
             name = "zbus";
             packageId = "zbus 5.19.0";
@@ -2135,18 +1714,9 @@ rec {
             usesDefaultFeatures = false;
             features = [ "async-io" ];
           }
-          {
-            name = "zbus-lockstep";
-            packageId = "zbus-lockstep";
-          }
-          {
-            name = "zbus-lockstep-macros";
-            packageId = "zbus-lockstep-macros";
-          }
-          {
-            name = "zbus_names";
-            packageId = "zbus_names";
-          }
+          "zbus-lockstep"
+          "zbus-lockstep-macros"
+          "zbus_names"
           {
             name = "zvariant";
             packageId = "zvariant";
@@ -2173,10 +1743,7 @@ rec {
         readme = "README.md";
         sha256 = "1z690hglzw3rzv6xckxxgfvc086a69mbdslni44b8gpdhy3y8c12";
         dependencies = [
-          {
-            name = "atspi-common";
-            packageId = "atspi-common";
-          }
+          "atspi-common"
           {
             name = "serde";
             packageId = "serde";
@@ -2216,55 +1783,25 @@ rec {
         sha256 = "1543y7riwcy4mmsgcalxcm3bnb41hvwiqiz774nbj68fq9vischg";
         authors = [ "Josh Holmer <jholmer.in@gmail.com>" ];
         dependencies = [
-          {
-            name = "aligned";
-            packageId = "aligned";
-          }
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
-          {
-            name = "arg_enum_proc_macro";
-            packageId = "arg_enum_proc_macro";
-          }
-          {
-            name = "arrayvec";
-            packageId = "arrayvec";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "aligned"
+          "anyhow"
+          "arg_enum_proc_macro"
+          "arrayvec"
+          "log"
           {
             name = "num-rational";
             packageId = "num-rational";
             usesDefaultFeatures = false;
           }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
-          {
-            name = "pastey";
-            packageId = "pastey";
-          }
-          {
-            name = "rayon";
-            packageId = "rayon";
-          }
+          "num-traits"
+          "pastey"
+          "rayon"
           {
             name = "thiserror";
             packageId = "thiserror 2.0.21";
           }
-          {
-            name = "v_frame";
-            packageId = "v_frame";
-          }
-          {
-            name = "y4m";
-            packageId = "y4m";
-          }
+          "v_frame"
+          "y4m"
         ];
         features = {
           "asm" = [
@@ -2315,18 +1852,9 @@ rec {
         readme = "README.md";
         sha256 = "1y3p43i5xncbny0pfh8kw09am3l3mgyg82ln65r3f434443xpzcc";
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
-          {
-            name = "arrayvec";
-            packageId = "arrayvec";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "anyhow"
+          "arrayvec"
+          "log"
           {
             name = "nom";
             packageId = "nom";
@@ -2384,10 +1912,7 @@ rec {
         sha256 = "0f3z55fma6xmdj0a0x15vz91cqisiardrfgbjlwb2q6lyzjqy5z7";
         authors = [ "Kornel Lesiński <kornel@geekhood.net>" ];
         dependencies = [
-          {
-            name = "arrayvec";
-            packageId = "arrayvec";
-          }
+          "arrayvec"
         ];
 
       };
@@ -2413,10 +1938,7 @@ rec {
                 )
               );
           }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "libc";
             packageId = "libc";
@@ -2468,10 +1990,7 @@ rec {
               "archive"
             ];
           }
-          {
-            name = "rustc-demangle";
-            packageId = "rustc-demangle";
-          }
+          "rustc-demangle"
           {
             name = "windows-link";
             packageId = "windows-link 0.2.1";
@@ -2734,10 +2253,7 @@ rec {
         sha256 = "07zxcy47l51k6vsxphzhgcnqyzl21pprs7212687c64s56z01zvy";
         authors = [ "Brian Langenberger <bjl@usa.net>" ];
         dependencies = [
-          {
-            name = "no_std_io2";
-            packageId = "no_std_io2";
-          }
+          "no_std_io2"
         ];
         features = {
           "alloc" = [ "no_std_io2/alloc" ];
@@ -2770,10 +2286,7 @@ rec {
         sha256 = "0w9sa2ypmrsqqvc20nhwr75wbb5cjr4kkyhpjm1z1lv2kdicfy1h";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "generic-array";
-            packageId = "generic-array";
-          }
+          "generic-array"
         ];
 
       };
@@ -2785,10 +2298,7 @@ rec {
         sha256 = "1myzf1ngq2j8awk0l42f02xf5pfwni1r6nkrzq3aci0br5q35xxh";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "hybrid-array";
-            packageId = "hybrid-array";
-          }
+          "hybrid-array"
         ];
         features = {
           "zeroize" = [ "dep:zeroize" ];
@@ -2801,10 +2311,7 @@ rec {
         sha256 = "14wdad0r1qk5gmszxqd8cky6vx8qg7c153jv981mixzrpzmlz2d8";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "generic-array";
-            packageId = "generic-array";
-          }
+          "generic-array"
         ];
         features = {
         };
@@ -2909,14 +2416,8 @@ rec {
         readme = "README.md";
         sha256 = "1ykd0gj18r4v4b8r692hds5dsg2w6y9fq4nlxs2l7fbcvwll63m7";
         dependencies = [
-          {
-            name = "async-channel";
-            packageId = "async-channel";
-          }
-          {
-            name = "async-task";
-            packageId = "async-task";
-          }
+          "async-channel"
+          "async-task"
           {
             name = "futures-io";
             packageId = "futures-io";
@@ -2928,10 +2429,7 @@ rec {
             packageId = "futures-lite";
             usesDefaultFeatures = false;
           }
-          {
-            name = "piper";
-            packageId = "piper";
-          }
+          "piper"
         ];
         features = {
           "tracing" = [ "dep:tracing" ];
@@ -2959,10 +2457,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
-          }
+          "cfg_aliases"
         ];
         features = {
           "ascii" = [ "dep:ascii" ];
@@ -2996,22 +2491,10 @@ rec {
         procMacro = true;
         authors = [ "Near Inc <hello@nearprotocol.com>" ];
         dependencies = [
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
-          {
-            name = "proc-macro-crate";
-            packageId = "proc-macro-crate";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "once_cell"
+          "proc-macro-crate"
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -3168,14 +2651,8 @@ rec {
         procMacro = true;
         authors = [ "Lokathor <zefria@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -3253,10 +2730,7 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "polling";
-            packageId = "polling";
-          }
+          "polling"
           {
             name = "rustix";
             packageId = "rustix";
@@ -3296,24 +2770,15 @@ rec {
         sha256 = "09lf8pcw8rfjqlhs85yz744a7hybizs3x8g54fnwyq75k1j0r23s";
         authors = [ "Kirill Chibisov <contact@kchibisov.com>" ];
         dependencies = [
-          {
-            name = "calloop";
-            packageId = "calloop";
-          }
+          "calloop"
           {
             name = "rustix";
             packageId = "rustix";
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
-          {
-            name = "wayland-backend";
-            packageId = "wayland-backend";
-          }
-          {
-            name = "wayland-client";
-            packageId = "wayland-client";
-          }
+          "wayland-backend"
+          "wayland-client"
         ];
         features = {
           "log" = [ "dep:log" ];
@@ -3337,10 +2802,7 @@ rec {
         sha256 = "19l9y9ccv1ffg6876hshd123f2f8v7zbkc4nkckqycxf8fajmd96";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "cipher";
-            packageId = "cipher";
-          }
+          "cipher"
         ];
         features = {
           "alloc" = [ "cipher/alloc" ];
@@ -3376,32 +2838,17 @@ rec {
             name = "heck";
             packageId = "heck 0.4.1";
           }
-          {
-            name = "indexmap";
-            packageId = "indexmap";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "indexmap"
+          "log"
+          "proc-macro2"
+          "quote"
           {
             name = "serde";
             packageId = "serde";
             usesDefaultFeatures = false;
             features = [ "derive" ];
           }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
+          "serde_json"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -3415,10 +2862,7 @@ rec {
               "printing"
             ];
           }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
+          "tempfile"
           {
             name = "toml";
             packageId = "toml 0.8.23";
@@ -3436,10 +2880,7 @@ rec {
         readme = "README.md";
         sha256 = "1jczkyxhhxcziakj06cjjzira10k9lpncdsfcj3mbjwvgw23pj72";
         dependencies = [
-          {
-            name = "find-msvc-tools";
-            packageId = "find-msvc-tools";
-          }
+          "find-msvc-tools"
           {
             name = "jobserver";
             packageId = "jobserver";
@@ -3453,10 +2894,7 @@ rec {
             usesDefaultFeatures = false;
             target = { target, features }: (target."unix" or false);
           }
-          {
-            name = "shlex";
-            packageId = "shlex";
-          }
+          "shlex"
         ];
         features = {
           "parallel" = [
@@ -3495,10 +2933,7 @@ rec {
         sha256 = "01hvvbgdmqkcgs2s4f12s9wa5h2gbq05rqvypv61azlwd55mxhv5";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "cpufeatures";
             packageId = "cpufeatures 0.3.2";
@@ -3655,10 +3090,7 @@ rec {
             packageId = "ciborium-io";
             features = [ "alloc" ];
           }
-          {
-            name = "ciborium-ll";
-            packageId = "ciborium-ll";
-          }
+          "ciborium-ll"
           {
             name = "serde";
             packageId = "serde";
@@ -3704,10 +3136,7 @@ rec {
         sha256 = "1n8g4j5rwkfs3rzfi6g1p7ngmz6m5yxsksryzf5k72ll7mjknrjp";
         authors = [ "Nathaniel McCallum <npmccallum@profian.com>" ];
         dependencies = [
-          {
-            name = "ciborium-io";
-            packageId = "ciborium-io";
-          }
+          "ciborium-io"
           {
             name = "half";
             packageId = "half";
@@ -3733,10 +3162,7 @@ rec {
             name = "crypto-common";
             packageId = "crypto-common 0.1.7";
           }
-          {
-            name = "inout";
-            packageId = "inout";
-          }
+          "inout"
           {
             name = "zeroize";
             packageId = "zeroize";
@@ -3845,14 +3271,8 @@ rec {
             packageId = "anstream";
             optional = true;
           }
-          {
-            name = "anstyle";
-            packageId = "anstyle";
-          }
-          {
-            name = "clap_lex";
-            packageId = "clap_lex";
-          }
+          "anstyle"
+          "clap_lex"
           {
             name = "strsim";
             packageId = "strsim";
@@ -3915,14 +3335,8 @@ rec {
             name = "heck";
             packageId = "heck 0.5.0";
           }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -3960,14 +3374,8 @@ rec {
             name = "bitflags";
             packageId = "bitflags 1.3.2";
           }
-          {
-            name = "block";
-            packageId = "block";
-          }
-          {
-            name = "cocoa-foundation";
-            packageId = "cocoa-foundation";
-          }
+          "block"
+          "cocoa-foundation"
           {
             name = "core-foundation";
             packageId = "core-foundation 0.9.4";
@@ -3976,18 +3384,9 @@ rec {
             name = "core-graphics";
             packageId = "core-graphics 0.23.2";
           }
-          {
-            name = "foreign-types";
-            packageId = "foreign-types";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
-          {
-            name = "objc";
-            packageId = "objc";
-          }
+          "foreign-types"
+          "libc"
+          "objc"
         ];
 
       };
@@ -4002,10 +3401,7 @@ rec {
             name = "bitflags";
             packageId = "bitflags 1.3.2";
           }
-          {
-            name = "block";
-            packageId = "block";
-          }
+          "block"
           {
             name = "core-foundation";
             packageId = "core-foundation 0.9.4";
@@ -4014,14 +3410,8 @@ rec {
             name = "core-graphics-types";
             packageId = "core-graphics-types 0.1.3";
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
-          {
-            name = "objc";
-            packageId = "objc";
-          }
+          "libc"
+          "objc"
         ];
 
       };
@@ -4048,10 +3438,7 @@ rec {
             packageId = "termcolor";
             optional = true;
           }
-          {
-            name = "unicode-width";
-            packageId = "unicode-width";
-          }
+          "unicode-width"
         ];
         features = {
           "default" = [
@@ -4124,14 +3511,8 @@ rec {
         sha256 = "1g5v8s0ndycc10mdn6igy914k645pgpcl8vjpz6nvxkhyirynsm0";
         authors = [ "Nick Fitzgerald <fitzgen@gmail.com>" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "wasm-bindgen";
-            packageId = "wasm-bindgen";
-          }
+          "cfg-if"
+          "wasm-bindgen"
         ];
 
       };
@@ -4154,10 +3535,7 @@ rec {
         sha256 = "0b4mdv2n8nmp4agyjxhhw1cmw4xhf50si38d6g86ywcwwyrlp3fk";
         authors = [ "Tom Kaitchuck <Tom.Kaitchuck@gmail.com>" ];
         dependencies = [
-          {
-            name = "const-random-macro";
-            packageId = "const-random-macro";
-          }
+          "const-random-macro"
         ];
 
       };
@@ -4189,10 +3567,7 @@ rec {
         sha256 = "1fff1x78mp2c233g68my0ag0zrmjdbym8bfyahjbfy4cxza5hd33";
         authors = [ "rutrum <dave@rutrum.net>" ];
         dependencies = [
-          {
-            name = "unicode-segmentation";
-            packageId = "unicode-segmentation";
-          }
+          "unicode-segmentation"
         ];
 
       };
@@ -4204,10 +3579,7 @@ rec {
         sha256 = "0jfv1ajyr65bjlx533n5alfkfjdl8ks4zxfywdiz1jnj1qcz1yxg";
         authors = [ "rutrum <dave@rutrum.net>" ];
         dependencies = [
-          {
-            name = "unicode-segmentation";
-            packageId = "unicode-segmentation";
-          }
+          "unicode-segmentation"
         ];
 
       };
@@ -4223,10 +3595,7 @@ rec {
             packageId = "core-foundation-sys";
             usesDefaultFeatures = false;
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
         features = {
           "default" = [ "link" ];
@@ -4252,10 +3621,7 @@ rec {
             packageId = "core-foundation-sys";
             usesDefaultFeatures = false;
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
         features = {
           "chrono" = [ "dep:chrono" ];
@@ -4308,14 +3674,8 @@ rec {
             packageId = "core-graphics-types 0.1.3";
             usesDefaultFeatures = false;
           }
-          {
-            name = "foreign-types";
-            packageId = "foreign-types";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "foreign-types"
+          "libc"
         ];
         features = {
           "default" = [ "link" ];
@@ -4351,14 +3711,8 @@ rec {
             packageId = "core-graphics-types 0.2.0";
             usesDefaultFeatures = false;
           }
-          {
-            name = "foreign-types";
-            packageId = "foreign-types";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "foreign-types"
+          "libc"
         ];
         features = {
           "default" = [ "link" ];
@@ -4397,14 +3751,8 @@ rec {
             packageId = "core-graphics-types 0.1.3";
             usesDefaultFeatures = false;
           }
-          {
-            name = "foreign-types";
-            packageId = "foreign-types";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "foreign-types"
+          "libc"
         ];
         features = {
           "default" = [ "link" ];
@@ -4434,10 +3782,7 @@ rec {
             packageId = "core-foundation 0.9.4";
             usesDefaultFeatures = false;
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
         features = {
           "default" = [ "link" ];
@@ -4464,10 +3809,7 @@ rec {
             packageId = "core-foundation 0.10.1";
             usesDefaultFeatures = false;
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
         features = {
           "default" = [ "link" ];
@@ -4493,14 +3835,8 @@ rec {
             packageId = "core-graphics 0.24.0";
             usesDefaultFeatures = false;
           }
-          {
-            name = "foreign-types";
-            packageId = "foreign-types";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "foreign-types"
+          "libc"
         ];
         features = {
           "default" = [
@@ -4538,10 +3874,7 @@ rec {
         sha256 = "0c0dv11ixxpc9bsx5xasvl98mb1dlprzcm6qq6ls3nsygw0mwx3p";
         authors = [ "Robert Bastian <me@robertbastian.dev" ];
         dependencies = [
-          {
-            name = "libm";
-            packageId = "libm";
-          }
+          "libm"
         ];
 
       };
@@ -4572,23 +3905,14 @@ rec {
             packageId = "linebender_resource_handle";
             usesDefaultFeatures = false;
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "rangemap";
-            packageId = "rangemap";
-          }
+          "log"
+          "rangemap"
           {
             name = "rustc-hash";
             packageId = "rustc-hash 2.1.4";
             usesDefaultFeatures = false;
           }
-          {
-            name = "self_cell";
-            packageId = "self_cell";
-          }
+          "self_cell"
           {
             name = "skrifa";
             packageId = "skrifa 0.40.0";
@@ -4620,18 +3944,9 @@ rec {
             usesDefaultFeatures = false;
             features = [ "hardcoded-data" ];
           }
-          {
-            name = "unicode-linebreak";
-            packageId = "unicode-linebreak";
-          }
-          {
-            name = "unicode-script";
-            packageId = "unicode-script";
-          }
-          {
-            name = "unicode-segmentation";
-            packageId = "unicode-segmentation";
-          }
+          "unicode-linebreak"
+          "unicode-script"
+          "unicode-segmentation"
         ];
         features = {
           "core_maths" = [ "dep:core_maths" ];
@@ -4777,10 +4092,7 @@ rec {
           "Alex Crichton <alex@alexcrichton.com>"
         ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
         ];
         features = {
           "default" = [ "std" ];
@@ -4806,18 +4118,9 @@ rec {
             packageId = "alloca";
             target = { target, features }: ((target."windows" or false) || (target."unix" or false));
           }
-          {
-            name = "anes";
-            packageId = "anes";
-          }
-          {
-            name = "cast";
-            packageId = "cast";
-          }
-          {
-            name = "ciborium";
-            packageId = "ciborium";
-          }
+          "anes"
+          "cast"
+          "ciborium"
           {
             name = "clap";
             packageId = "clap";
@@ -4827,10 +4130,7 @@ rec {
               "help"
             ];
           }
-          {
-            name = "criterion-plot";
-            packageId = "criterion-plot";
-          }
+          "criterion-plot"
           {
             name = "itertools";
             packageId = "itertools 0.13.0";
@@ -4841,14 +4141,8 @@ rec {
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
-          {
-            name = "oorandom";
-            packageId = "oorandom";
-          }
-          {
-            name = "page_size";
-            packageId = "page_size";
-          }
+          "oorandom"
+          "page_size"
           {
             name = "plotters";
             packageId = "plotters";
@@ -4876,18 +4170,9 @@ rec {
             packageId = "serde";
             features = [ "derive" ];
           }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "tinytemplate";
-            packageId = "tinytemplate";
-          }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
+          "serde_json"
+          "tinytemplate"
+          "walkdir"
         ];
         features = {
           "async_futures" = [
@@ -4937,10 +4222,7 @@ rec {
           "Brook Heisler <brookheisler@gmail.com>"
         ];
         dependencies = [
-          {
-            name = "cast";
-            packageId = "cast";
-          }
+          "cast"
           {
             name = "itertools";
             packageId = "itertools 0.13.0";
@@ -5079,10 +4361,7 @@ rec {
             packageId = "generic-array";
             features = [ "more_lengths" ];
           }
-          {
-            name = "typenum";
-            packageId = "typenum";
-          }
+          "typenum"
         ];
         features = {
           "getrandom" = [ "rand_core/getrandom" ];
@@ -5098,10 +4377,7 @@ rec {
         sha256 = "0lql5wjlrjkd3r0w32rwbgqfmgg84ms3h65ldnlckmkc3nb4qvnf";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "hybrid-array";
-            packageId = "hybrid-array";
-          }
+          "hybrid-array"
         ];
         features = {
           "getrandom" = [
@@ -5208,10 +4484,7 @@ rec {
         sha256 = "0d5i10l4aff744jw7v4n8g6cv15rjk5mp0f1z522pc2nj7jfjlfp";
         authors = [ "Jelte Fennema <github-tech@jeltef.nl>" ];
         dependencies = [
-          {
-            name = "derive_more-impl";
-            packageId = "derive_more-impl";
-          }
+          "derive_more-impl"
         ];
         features = {
           "add" = [ "derive_more-impl/add" ];
@@ -5299,24 +4572,15 @@ rec {
             packageId = "convert_case 0.10.0";
             optional = true;
           }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
           }
         ];
         buildDependencies = [
-          {
-            name = "rustc_version";
-            packageId = "rustc_version";
-          }
+          "rustc_version"
         ];
         features = {
           "add" = [
@@ -5555,10 +4819,7 @@ rec {
             packageId = "libc";
             target = { target, features }: (target."unix" or false);
           }
-          {
-            name = "option-ext";
-            packageId = "option-ext";
-          }
+          "option-ext"
           {
             name = "redox_users";
             packageId = "redox_users 0.4.6";
@@ -5592,10 +4853,7 @@ rec {
             packageId = "libc";
             target = { target, features }: (target."unix" or false);
           }
-          {
-            name = "option-ext";
-            packageId = "option-ext";
-          }
+          "option-ext"
           {
             name = "redox_users";
             packageId = "redox_users 0.5.3";
@@ -5685,14 +4943,8 @@ rec {
         procMacro = true;
         authors = [ "Jane Lusby <jlusby@yaah.dev>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -5710,10 +4962,7 @@ rec {
         sha256 = "0jpr4smrwrv8xj70mz4ixnbc6ljm82f12z2mz1hv89056y3wv3mb";
         authors = [ "Elinor Berger <elinor@safaradeg.net>" ];
         dependencies = [
-          {
-            name = "libloading";
-            packageId = "libloading";
-          }
+          "libloading"
         ];
 
       };
@@ -5727,10 +4976,7 @@ rec {
         libPath = "lib.rs";
         authors = [ "Slint Developers <info@slint.dev>" ];
         dependencies = [
-          {
-            name = "litrs";
-            packageId = "litrs";
-          }
+          "litrs"
         ];
         features = {
           "default" = [ ];
@@ -5775,14 +5021,8 @@ rec {
           "Vladimir Vukicevic <vladimir@pobox.com>"
         ];
         dependencies = [
-          {
-            name = "lazy_static";
-            packageId = "lazy_static";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "lazy_static"
+          "libc"
           {
             name = "winapi";
             packageId = "winapi";
@@ -5796,10 +5036,7 @@ rec {
               "winnls"
             ];
           }
-          {
-            name = "wio";
-            packageId = "wio";
-          }
+          "wio"
         ];
         features = {
           "default" = [ "serde_serialization" ];
@@ -5878,10 +5115,7 @@ rec {
           "Thomas Eizinger <thomas@eizinger.io>"
         ];
         dependencies = [
-          {
-            name = "cc";
-            packageId = "cc";
-          }
+          "cc"
           {
             name = "memchr";
             packageId = "memchr";
@@ -5894,10 +5128,7 @@ rec {
             packageId = "memchr";
             target = { target, features }: (!("windows" == target."os" or null));
           }
-          {
-            name = "rustc_version";
-            packageId = "rustc_version";
-          }
+          "rustc_version"
           {
             name = "toml";
             packageId = "toml 1.2.3+spec-1.1.0";
@@ -5928,10 +5159,7 @@ rec {
         sha256 = "1xb9w64hibnyh68sfh9qll8h43k3716j5nzr0jdqdaq4wxsk29c9";
         authors = [ "Henri Sivonen <hsivonen@hsivonen.fi>" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "core_detect";
             packageId = "core_detect";
@@ -5939,10 +5167,7 @@ rec {
               { target, features }:
               (("x86_64" == target."arch" or null) || ("x86" == target."arch" or null));
           }
-          {
-            name = "multiversion_no_op";
-            packageId = "multiversion_no_op";
-          }
+          "multiversion_no_op"
           {
             name = "rustversion";
             packageId = "rustversion";
@@ -5972,10 +5197,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "rustversion";
-            packageId = "rustversion";
-          }
+          "rustversion"
         ];
         features = {
           "any_all_workaround" = [ "dep:any_all_workaround" ];
@@ -6008,10 +5230,7 @@ rec {
         sha256 = "08hbw2v9wshcpwzxcfj5iiki9f8dm29q44ww9dwzzv25f22gx8zv";
         authors = [ "Andrew Gallant <jamslam@gmail.com>" ];
         dependencies = [
-          {
-            name = "encoding_rs";
-            packageId = "encoding_rs";
-          }
+          "encoding_rs"
         ];
 
       };
@@ -6038,10 +5257,7 @@ rec {
         sha256 = "05m0swqdcm5llhh447m0rd3x91z4wwzvyqa0ljkvs50qjwjr6m54";
         authors = [ "Stephane Raux <stephaneyfx@gmail.com>" ];
         dependencies = [
-          {
-            name = "enum-iterator-derive";
-            packageId = "enum-iterator-derive";
-          }
+          "enum-iterator-derive"
         ];
 
       };
@@ -6054,14 +5270,8 @@ rec {
         procMacro = true;
         authors = [ "Stephane Raux <stephaneyfx@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -6081,10 +5291,7 @@ rec {
           "Maja Kądziołka <maya@compilercrim.es>"
         ];
         dependencies = [
-          {
-            name = "enumflags2_derive";
-            packageId = "enumflags2_derive";
-          }
+          "enumflags2_derive"
           {
             name = "serde";
             packageId = "serde";
@@ -6108,14 +5315,8 @@ rec {
           "Maja Kądziołka <maya@compilercrim.es>"
         ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -6139,14 +5340,8 @@ rec {
         procMacro = true;
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -6162,10 +5357,7 @@ rec {
         sha256 = "1z760z5r0haxjyakbqxvswrz9mq7c29arrivgq8y1zldhc9v44a7";
         authors = [ "sarah <>" ];
         dependencies = [
-          {
-            name = "equator-macro";
-            packageId = "equator-macro";
-          }
+          "equator-macro"
         ];
 
       };
@@ -6178,14 +5370,8 @@ rec {
         procMacro = true;
         authors = [ "sarah <>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -6258,14 +5444,8 @@ rec {
         sha256 = "0hjkik00nl8bm9fafpzqkb6yah3mkphc21zpc159a5fwwncvz2gw";
         authors = [ "Nicolas Silva <nical@fastmail.com>" ];
         dependencies = [
-          {
-            name = "euclid";
-            packageId = "euclid";
-          }
-          {
-            name = "svg_fmt";
-            packageId = "svg_fmt";
-          }
+          "euclid"
+          "svg_fmt"
         ];
         features = {
           "serde" = [ "dep:serde" ];
@@ -6322,10 +5502,7 @@ rec {
             optional = true;
             target = { target, features }: (!(builtins.elem "wasm" target."family"));
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
         ];
         features = {
           "critical-section" = [ "dep:critical-section" ];
@@ -6362,10 +5539,7 @@ rec {
             packageId = "event-listener";
             usesDefaultFeatures = false;
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
         ];
         features = {
           "default" = [ "std" ];
@@ -6386,18 +5560,9 @@ rec {
         sha256 = "1xn231fcww1pvf5gjn8f80yshswhf8sgkcnr8p395praf2zd0afb";
         authors = [ "johannesvollmer <contact@johannesvollmer.com>" ];
         dependencies = [
-          {
-            name = "bit_field";
-            packageId = "bit_field";
-          }
-          {
-            name = "half";
-            packageId = "half";
-          }
-          {
-            name = "lebe";
-            packageId = "lebe";
-          }
+          "bit_field"
+          "half"
+          "lebe"
           {
             name = "miniz_oxide";
             packageId = "miniz_oxide 0.8.9";
@@ -6414,10 +5579,7 @@ rec {
             packageId = "rayon-core";
             optional = true;
           }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "smallvec"
           {
             name = "zune-inflate";
             packageId = "zune-inflate";
@@ -6472,10 +5634,7 @@ rec {
         sha256 = "130ga18vyxbb5idbgi07njymdaavvk6j08yh1dfarm294ssm6s0y";
         authors = [ "The image-rs Developers" ];
         dependencies = [
-          {
-            name = "simd-adler32";
-            packageId = "simd-adler32";
-          }
+          "simd-adler32"
         ];
 
       };
@@ -6487,10 +5646,7 @@ rec {
         sha256 = "0bb8qqa9h9sj2mzf09yqxn260qkcqvmhmyrmdjvyxcn94knmh1z4";
         authors = [ "Wez Furlong" ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
           {
             name = "thiserror";
             packageId = "thiserror 1.0.69";
@@ -6806,10 +5962,7 @@ rec {
         readme = "README.md";
         sha256 = "1paj8ikp6add9j5j12cvsknn7xrr53zcd73rgmclc92lzj8x07ip";
         dependencies = [
-          {
-            name = "roxmltree";
-            packageId = "roxmltree";
-          }
+          "roxmltree"
         ];
         features = {
           "log" = [ "dep:log" ];
@@ -6837,10 +5990,7 @@ rec {
                 && (!(("macos" == target."os" or null) || ("android" == target."os" or null)))
               );
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "memmap2";
             packageId = "memmap2";
@@ -6918,10 +6068,7 @@ rec {
                 && (!(("macos" == target."os" or null) || ("android" == target."os" or null)))
               );
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "memmap2";
             packageId = "memmap2";
@@ -6974,14 +6121,8 @@ rec {
         sha256 = "0rfr2zfxnx9rz3292z5nyk8qs2iirznn5ff3rd4vgdwza6mdjdyp";
         authors = [ "Steven Fackler <sfackler@gmail.com>" ];
         dependencies = [
-          {
-            name = "foreign-types-macros";
-            packageId = "foreign-types-macros";
-          }
-          {
-            name = "foreign-types-shared";
-            packageId = "foreign-types-shared";
-          }
+          "foreign-types-macros"
+          "foreign-types-shared"
         ];
         features = {
           "default" = [ "std" ];
@@ -7000,14 +6141,8 @@ rec {
         procMacro = true;
         authors = [ "Steven Fackler <sfackler@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -7062,20 +6197,11 @@ rec {
         sha256 = "0d5iiv95ap3lwy7b0hxbc8caa9ng1fg3wlwrvb7rld39jrdxqzhf";
         authors = [ "Coeuvre <coeuvre@gmail.com>" ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
         buildDependencies = [
-          {
-            name = "cc";
-            packageId = "cc";
-          }
-          {
-            name = "pkg-config";
-            packageId = "pkg-config";
-          }
+          "cc"
+          "pkg-config"
         ];
 
       };
@@ -7087,14 +6213,8 @@ rec {
         sha256 = "0hvqk2r7v4fnc34hvc3vkri89gn52d5m9ihygmwn75l1hhp0whnz";
         authors = [ "Keegan McAllister <kmcallister@mozilla.com>" ];
         dependencies = [
-          {
-            name = "mac";
-            packageId = "mac";
-          }
-          {
-            name = "new_debug_unreachable";
-            packageId = "new_debug_unreachable";
-          }
+          "mac"
+          "new_debug_unreachable"
         ];
 
       };
@@ -7269,10 +6389,7 @@ rec {
             packageId = "futures-lite";
             usesDefaultFeatures = false;
           }
-          {
-            name = "pin-project";
-            packageId = "pin-project";
-          }
+          "pin-project"
           {
             name = "smallvec";
             packageId = "smallvec";
@@ -7394,10 +6511,7 @@ rec {
             packageId = "parking";
             optional = true;
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
         ];
         features = {
           "default" = [
@@ -7433,14 +6547,8 @@ rec {
         sha256 = "0i0czvcvsqq4hrccibq2f23004si5z34zjwdxfmqhlrmm15nbfcz";
         procMacro = true;
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -7528,10 +6636,7 @@ rec {
             packageId = "memchr";
             optional = true;
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
           {
             name = "slab";
             packageId = "slab";
@@ -7635,16 +6740,10 @@ rec {
           "Aaron Trent <novacrazy@gmail.com>"
         ];
         dependencies = [
-          {
-            name = "typenum";
-            packageId = "typenum";
-          }
+          "typenum"
         ];
         buildDependencies = [
-          {
-            name = "version_check";
-            packageId = "version_check";
-          }
+          "version_check"
         ];
         features = {
           "serde" = [ "dep:serde" ];
@@ -7683,10 +6782,7 @@ rec {
         sha256 = "1l2ac6jfj9xhpjjgmcx6s1x89bbnw9x6j9258yy6xjkzpq0bqapz";
         authors = [ "The Rand Project Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "js-sys";
             packageId = "js-sys";
@@ -7754,10 +6850,7 @@ rec {
         sha256 = "1zbpvpicry9lrbjmkd4msgj3ihff1q92i334chk7pzf46xffz7c9";
         authors = [ "The Rand Project Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "js-sys";
             packageId = "js-sys";
@@ -7914,10 +7007,7 @@ rec {
         sha256 = "0gwg306rk0gnssq865nm4svq662rphzk0b8jasbpg2h4vmn3fxaz";
         authors = [ "The Rand Project Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "js-sys";
             packageId = "js-sys";
@@ -8081,10 +7171,7 @@ rec {
             packageId = "color_quant";
             optional = true;
           }
-          {
-            name = "weezl";
-            packageId = "weezl";
-          }
+          "weezl"
         ];
         features = {
           "color_quant" = [ "dep:color_quant" ];
@@ -8152,18 +7239,9 @@ rec {
           "Arseny Kapoulkine"
         ];
         dependencies = [
-          {
-            name = "khronos_api";
-            packageId = "khronos_api";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "xml-rs";
-            packageId = "xml-rs";
-          }
+          "khronos_api"
+          "log"
+          "xml-rs"
         ];
         features = {
         };
@@ -8185,10 +7263,7 @@ rec {
         sha256 = "1q5fwlqmy351ji9zghv2czxagy0hnrvkn80lij9v8j0by83pl8bi";
         authors = [ "Andrew Gallant <jamslam@gmail.com>" ];
         dependencies = [
-          {
-            name = "aho-corasick";
-            packageId = "aho-corasick";
-          }
+          "aho-corasick"
           {
             name = "bstr";
             packageId = "bstr";
@@ -8244,14 +7319,8 @@ rec {
             name = "bitflags";
             packageId = "bitflags 1.3.2";
           }
-          {
-            name = "ignore";
-            packageId = "ignore";
-          }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
+          "ignore"
+          "walkdir"
         ];
 
       };
@@ -8356,10 +7425,7 @@ rec {
         sha256 = "0gng2810jb5x133lmy17qifjx6s90lnprm86afg7mfls505y0kic";
         authors = [ "Kirill Chibisov <contact@kchibisov.com>" ];
         buildDependencies = [
-          {
-            name = "gl_generator";
-            packageId = "gl_generator";
-          }
+          "gl_generator"
         ];
 
       };
@@ -8444,14 +7510,8 @@ rec {
         sha256 = "142x8xljxr8fwh7l1pfh2jg7gqmf727p37a2gfk1v58vjwzdk5h2";
         libDoctest = false;
         dependencies = [
-          {
-            name = "aho-corasick";
-            packageId = "aho-corasick";
-          }
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "aho-corasick"
+          "anyhow"
           {
             name = "ashpd";
             packageId = "ashpd";
@@ -8467,14 +7527,8 @@ rec {
             packageId = "async-channel";
             target = { target, features }: (builtins.elem "wasm" target."family");
           }
-          {
-            name = "data-url";
-            packageId = "data-url";
-          }
-          {
-            name = "futures";
-            packageId = "futures";
-          }
+          "data-url"
+          "futures"
           {
             name = "gpui-pre";
             packageId = "gpui-pre";
@@ -8491,10 +7545,7 @@ rec {
             packageId = "gpui-pre-sum-tree";
             rename = "sum-tree";
           }
-          {
-            name = "html5ever";
-            packageId = "html5ever";
-          }
+          "html5ever"
           {
             name = "instant";
             packageId = "instant";
@@ -8504,10 +7555,7 @@ rec {
             name = "itertools";
             packageId = "itertools 0.14.0";
           }
-          {
-            name = "jiff";
-            packageId = "jiff";
-          }
+          "jiff"
           {
             name = "jiff";
             packageId = "jiff";
@@ -8524,14 +7572,8 @@ rec {
             packageId = "markdown";
             features = [ "serde" ];
           }
-          {
-            name = "markup5ever_rcdom";
-            packageId = "markup5ever_rcdom";
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
+          "markup5ever_rcdom"
+          "num-traits"
           {
             name = "objc2";
             packageId = "objc2 0.6.5";
@@ -8562,10 +7604,7 @@ rec {
             packageId = "raw-window-handle";
             target = { target, features }: ("macos" == target."os" or null);
           }
-          {
-            name = "regex";
-            packageId = "regex";
-          }
+          "regex"
           {
             name = "ropey";
             packageId = "ropey";
@@ -8575,52 +7614,25 @@ rec {
               "metric_utf16"
             ];
           }
-          {
-            name = "schemars";
-            packageId = "schemars";
-          }
+          "schemars"
           {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
           }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "serde_json"
+          "smallvec"
           {
             name = "smol";
             packageId = "smol";
             target = { target, features }: (!(builtins.elem "wasm" target."family"));
           }
-          {
-            name = "sys-locale";
-            packageId = "sys-locale";
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-          {
-            name = "unicode-bidi";
-            packageId = "unicode-bidi";
-          }
-          {
-            name = "unicode-linebreak";
-            packageId = "unicode-linebreak";
-          }
-          {
-            name = "unicode-segmentation";
-            packageId = "unicode-segmentation";
-          }
-          {
-            name = "web-time";
-            packageId = "web-time";
-          }
+          "sys-locale"
+          "tracing"
+          "unicode-bidi"
+          "unicode-linebreak"
+          "unicode-segmentation"
+          "web-time"
           {
             name = "windows";
             packageId = "windows 0.62.2";
@@ -8660,28 +7672,19 @@ rec {
         sha256 = "1ix56dv20qg5pwkqr29i91j6y5jlkm96g66qpdawaizrlpj8p766";
         libDoctest = false;
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "core-text";
             packageId = "core-text";
             target = { target, features }: ("macos" == target."os" or null);
           }
-          {
-            name = "enum-iterator";
-            packageId = "enum-iterator";
-          }
+          "enum-iterator"
           {
             name = "gpui-base";
             packageId = "gpui-base";
             usesDefaultFeatures = false;
           }
-          {
-            name = "gpui-component-macros";
-            packageId = "gpui-component-macros";
-          }
+          "gpui-component-macros"
           {
             name = "gpui-kit-assets";
             packageId = "gpui-kit-assets";
@@ -8712,14 +7715,8 @@ rec {
             name = "itertools";
             packageId = "itertools 0.14.0";
           }
-          {
-            name = "jiff";
-            packageId = "jiff";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "jiff"
+          "log"
           {
             name = "lsp-types";
             packageId = "lsp-types";
@@ -8730,14 +7727,8 @@ rec {
             packageId = "markdown";
             features = [ "serde" ];
           }
-          {
-            name = "notify";
-            packageId = "notify";
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
+          "notify"
+          "num-traits"
           {
             name = "objc2";
             packageId = "objc2 0.6.5";
@@ -8767,14 +7758,8 @@ rec {
               "NSGeometry"
             ];
           }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
-          {
-            name = "paste";
-            packageId = "paste";
-          }
+          "once_cell"
+          "paste"
           {
             name = "raw-window-handle";
             packageId = "raw-window-handle";
@@ -8785,10 +7770,7 @@ rec {
             packageId = "raw-window-handle";
             target = { target, features }: ("windows" == target."os" or null);
           }
-          {
-            name = "regex";
-            packageId = "regex";
-          }
+          "regex"
           {
             name = "resvg";
             packageId = "resvg";
@@ -8803,57 +7785,30 @@ rec {
               "metric_utf16"
             ];
           }
-          {
-            name = "rust-i18n";
-            packageId = "rust-i18n";
-          }
-          {
-            name = "schemars";
-            packageId = "schemars";
-          }
+          "rust-i18n"
+          "schemars"
           {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
           }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "serde_repr";
-            packageId = "serde_repr";
-          }
+          "serde_json"
+          "serde_repr"
           {
             name = "similar";
             packageId = "similar";
             features = [ "unicode" ];
           }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "smallvec"
           {
             name = "smol";
             packageId = "smol";
             target = { target, features }: (!(builtins.elem "wasm" target."family"));
           }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-          {
-            name = "unicode-segmentation";
-            packageId = "unicode-segmentation";
-          }
-          {
-            name = "unicode-width";
-            packageId = "unicode-width";
-          }
-          {
-            name = "uuid";
-            packageId = "uuid";
-          }
+          "tracing"
+          "unicode-segmentation"
+          "unicode-width"
+          "uuid"
           {
             name = "windows";
             packageId = "windows 0.62.2";
@@ -9111,18 +8066,9 @@ rec {
         sha256 = "01msxaqjs7lx4rv6avlpn2kb1557ak7wqz452skb7h3p3xaksfry";
         procMacro = true;
         dependencies = [
-          {
-            name = "proc-macro-crate";
-            packageId = "proc-macro-crate";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro-crate"
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -9422,10 +8368,7 @@ rec {
         readme = "README.md";
         sha256 = "01jmpvfiiz6axscp5nlnvgxybf5gklih18m04ddb4cfx9ijiina3";
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "gpui-pre";
             packageId = "gpui-pre";
@@ -9448,10 +8391,7 @@ rec {
               "stream"
             ];
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "rust-embed";
             packageId = "rust-embed";
@@ -9494,10 +8434,7 @@ rec {
             rename = "accesskit";
             features = [ "enumn" ];
           }
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "async-channel";
             packageId = "async-channel";
@@ -9515,14 +8452,8 @@ rec {
               (!(("wasm32" == target."arch" or null) && ("unknown" == target."os" or null)));
             features = [ "std" ];
           }
-          {
-            name = "async-task";
-            packageId = "async-task";
-          }
-          {
-            name = "backtrace";
-            packageId = "backtrace";
-          }
+          "async-task"
+          "backtrace"
           {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
@@ -9549,14 +8480,8 @@ rec {
               "not"
             ];
           }
-          {
-            name = "etagere";
-            packageId = "etagere";
-          }
-          {
-            name = "futures";
-            packageId = "futures";
-          }
+          "etagere"
+          "futures"
           {
             name = "futures-concurrency";
             packageId = "futures-concurrency";
@@ -9614,10 +8539,7 @@ rec {
             packageId = "gpui-pre-util";
             rename = "gpui_util";
           }
-          {
-            name = "heapless";
-            packageId = "heapless";
-          }
+          "heapless"
           {
             name = "icu_segmenter";
             packageId = "icu_segmenter";
@@ -9646,10 +8568,7 @@ rec {
               "webp"
             ];
           }
-          {
-            name = "inventory";
-            packageId = "inventory";
-          }
+          "inventory"
           {
             name = "itertools";
             packageId = "itertools 0.14.0";
@@ -9674,14 +8593,8 @@ rec {
             target = { target, features }: ("macos" == target."os" or null);
             features = [ "std" ];
           }
-          {
-            name = "lyon_path";
-            packageId = "lyon_path";
-          }
-          {
-            name = "num_cpus";
-            packageId = "num_cpus";
-          }
+          "lyon_path"
+          "num_cpus"
           {
             name = "objc2-core-foundation";
             packageId = "objc2-core-foundation";
@@ -9699,18 +8612,9 @@ rec {
               "CVPixelBuffer"
             ];
           }
-          {
-            name = "parking";
-            packageId = "parking";
-          }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
-          {
-            name = "pin-project";
-            packageId = "pin-project";
-          }
+          "parking"
+          "parking_lot"
+          "pin-project"
           {
             name = "pollster";
             packageId = "pollster 0.4.0";
@@ -9723,10 +8627,7 @@ rec {
             usesDefaultFeatures = false;
             features = [ "blocking" ];
           }
-          {
-            name = "profiling";
-            packageId = "profiling";
-          }
+          "profiling"
           {
             name = "proptest";
             packageId = "proptest";
@@ -9746,10 +8647,7 @@ rec {
               "thread_rng"
             ];
           }
-          {
-            name = "raw-window-handle";
-            packageId = "raw-window-handle";
-          }
+          "raw-window-handle"
           {
             name = "regex";
             packageId = "regex";
@@ -9779,10 +8677,7 @@ rec {
               "derive"
             ];
           }
-          {
-            name = "seahash";
-            packageId = "seahash";
-          }
+          "seahash"
           {
             name = "serde";
             packageId = "serde";
@@ -9799,10 +8694,7 @@ rec {
               "raw_value"
             ];
           }
-          {
-            name = "slotmap";
-            packageId = "slotmap";
-          }
+          "slotmap"
           {
             name = "smallvec";
             packageId = "smallvec";
@@ -9844,22 +8736,10 @@ rec {
             name = "thiserror";
             packageId = "thiserror 2.0.21";
           }
-          {
-            name = "tiny-skia-path";
-            packageId = "tiny-skia-path";
-          }
-          {
-            name = "ttf-parser";
-            packageId = "ttf-parser";
-          }
-          {
-            name = "unicode-segmentation";
-            packageId = "unicode-segmentation";
-          }
-          {
-            name = "url";
-            packageId = "url";
-          }
+          "tiny-skia-path"
+          "ttf-parser"
+          "unicode-segmentation"
+          "url"
           {
             name = "usvg";
             packageId = "usvg";
@@ -9883,10 +8763,7 @@ rec {
               "js"
             ];
           }
-          {
-            name = "waker-fn";
-            packageId = "waker-fn";
-          }
+          "waker-fn"
           {
             name = "web-time";
             packageId = "web-time";
@@ -10332,10 +9209,7 @@ rec {
         libPath = "src/bench_metrics.rs";
         libDoctest = false;
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "criterion";
             packageId = "criterion";
@@ -10395,14 +9269,8 @@ rec {
         libPath = "src/derive_refineable.rs";
         libDoctest = false;
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -10420,26 +9288,11 @@ rec {
         libPath = "src/http_client.rs";
         libDoctest = false;
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "futures";
-            packageId = "futures";
-          }
-          {
-            name = "http";
-            packageId = "http";
-          }
-          {
-            name = "http-body";
-            packageId = "http-body";
-          }
+          "anyhow"
+          "bytes"
+          "futures"
+          "http"
+          "http-body"
           {
             name = "log";
             packageId = "log";
@@ -10447,10 +9300,7 @@ rec {
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
+          "parking_lot"
           {
             name = "serde";
             packageId = "serde";
@@ -10464,14 +9314,8 @@ rec {
               "raw_value"
             ];
           }
-          {
-            name = "serde_urlencoded";
-            packageId = "serde_urlencoded";
-          }
-          {
-            name = "url";
-            packageId = "url";
-          }
+          "serde_urlencoded"
+          "url"
         ];
         features = {
           "test-support" = [ "dep:log" ];
@@ -11421,18 +10265,9 @@ rec {
             name = "heck";
             packageId = "heck 0.5.0";
           }
-          {
-            name = "proc-macro-crate";
-            packageId = "proc-macro-crate";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro-crate"
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -11456,10 +10291,7 @@ rec {
         libPath = "src/gpui_platform.rs";
         libDoctest = false;
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "console_error_panic_hook";
             packageId = "console_error_panic_hook";
@@ -11594,10 +10426,7 @@ rec {
             name = "base64";
             packageId = "base64 0.22.1";
           }
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
+          "bytes"
           {
             name = "encoding_rs";
             packageId = "encoding_rs";
@@ -11620,10 +10449,7 @@ rec {
             optional = true;
             target = { target, features }: (!("wasm32" == target."arch" or null));
           }
-          {
-            name = "http";
-            packageId = "http";
-          }
+          "http"
           {
             name = "http-body";
             packageId = "http-body";
@@ -11747,10 +10573,7 @@ rec {
             target = { target, features }: (!("wasm32" == target."arch" or null));
             features = [ "alloc" ];
           }
-          {
-            name = "serde";
-            packageId = "serde";
-          }
+          "serde"
           {
             name = "serde_json";
             packageId = "serde_json";
@@ -11761,10 +10584,7 @@ rec {
             packageId = "serde_json";
             target = { target, features }: ("wasm32" == target."arch" or null);
           }
-          {
-            name = "serde_urlencoded";
-            packageId = "serde_urlencoded";
-          }
+          "serde_urlencoded"
           {
             name = "sync_wrapper";
             packageId = "sync_wrapper";
@@ -11821,14 +10641,8 @@ rec {
               "util"
             ];
           }
-          {
-            name = "tower-service";
-            packageId = "tower-service";
-          }
-          {
-            name = "url";
-            packageId = "url";
-          }
+          "tower-service"
+          "url"
           {
             name = "wasm-bindgen";
             packageId = "wasm-bindgen";
@@ -12021,14 +10835,8 @@ rec {
         libPath = "src/scheduler.rs";
         libDoctest = false;
         dependencies = [
-          {
-            name = "async-task";
-            packageId = "async-task";
-          }
-          {
-            name = "backtrace";
-            packageId = "backtrace";
-          }
+          "async-task"
+          "backtrace"
           {
             name = "chrono";
             packageId = "chrono";
@@ -12046,14 +10854,8 @@ rec {
             usesDefaultFeatures = false;
             features = [ "async" ];
           }
-          {
-            name = "futures";
-            packageId = "futures";
-          }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
+          "futures"
+          "parking_lot"
           {
             name = "rand";
             packageId = "rand 0.9.5";
@@ -12064,10 +10866,7 @@ rec {
               "os_rng"
             ];
           }
-          {
-            name = "web-time";
-            packageId = "web-time";
-          }
+          "web-time"
         ];
         features = {
           "wasm-threads" = [
@@ -12122,18 +10921,9 @@ rec {
             packageId = "gpui-pre-ztracing";
             rename = "ztracing";
           }
-          {
-            name = "heapless";
-            packageId = "heapless";
-          }
-          {
-            name = "rayon";
-            packageId = "rayon";
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
+          "heapless"
+          "rayon"
+          "tracing"
         ];
         features = {
           "proptest" = [ "dep:proptest" ];
@@ -12148,10 +10938,7 @@ rec {
         libName = "gpui_util";
         libDoctest = false;
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "log";
             packageId = "log";
@@ -12256,18 +11043,9 @@ rec {
               "const_new"
             ];
           }
-          {
-            name = "unicode-properties";
-            packageId = "unicode-properties";
-          }
-          {
-            name = "unicode-script";
-            packageId = "unicode-script";
-          }
-          {
-            name = "unicode-segmentation";
-            packageId = "unicode-segmentation";
-          }
+          "unicode-properties"
+          "unicode-script"
+          "unicode-segmentation"
           {
             name = "uuid";
             packageId = "uuid";
@@ -12366,22 +11144,10 @@ rec {
         libPath = "src/gpui_wgpu.rs";
         libDoctest = false;
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
-          {
-            name = "cosmic-text";
-            packageId = "cosmic-text";
-          }
-          {
-            name = "etagere";
-            packageId = "etagere";
-          }
+          "anyhow"
+          "bytemuck"
+          "cosmic-text"
+          "etagere"
           {
             name = "gpui-pre";
             packageId = "gpui-pre";
@@ -12436,18 +11202,9 @@ rec {
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
-          {
-            name = "profiling";
-            packageId = "profiling";
-          }
-          {
-            name = "raw-window-handle";
-            packageId = "raw-window-handle";
-          }
+          "parking_lot"
+          "profiling"
+          "raw-window-handle"
           {
             name = "smallvec";
             packageId = "smallvec";
@@ -12456,20 +11213,14 @@ rec {
               "const_new"
             ];
           }
-          {
-            name = "swash";
-            packageId = "swash";
-          }
+          "swash"
           {
             name = "unicode-bidi";
             packageId = "unicode-bidi";
             usesDefaultFeatures = false;
             features = [ "hardcoded-data" ];
           }
-          {
-            name = "unicode-segmentation";
-            packageId = "unicode-segmentation";
-          }
+          "unicode-segmentation"
           {
             name = "web-sys";
             packageId = "web-sys";
@@ -12771,10 +11522,7 @@ rec {
             packageId = "gpui-pre-ztracing-macro";
             rename = "ztracing_macro";
           }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
+          "tracing"
         ];
         features = {
           "tracing-tracy" = [
@@ -12826,10 +11574,7 @@ rec {
             packageId = "arraydeque";
             usesDefaultFeatures = false;
           }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "smallvec"
         ];
         features = {
           "debug_prints" = [ "std" ];
@@ -12855,18 +11600,9 @@ rec {
           "Sean McArthur <sean@seanmonstar.com>"
         ];
         dependencies = [
-          {
-            name = "atomic-waker";
-            packageId = "atomic-waker";
-          }
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "fnv";
-            packageId = "fnv";
-          }
+          "atomic-waker"
+          "bytes"
+          "fnv"
           {
             name = "futures-core";
             packageId = "futures-core";
@@ -12877,19 +11613,13 @@ rec {
             packageId = "futures-sink";
             usesDefaultFeatures = false;
           }
-          {
-            name = "http";
-            packageId = "http";
-          }
+          "http"
           {
             name = "indexmap";
             packageId = "indexmap";
             features = [ "std" ];
           }
-          {
-            name = "slab";
-            packageId = "slab";
-          }
+          "slab"
           {
             name = "tokio";
             packageId = "tokio";
@@ -12921,10 +11651,7 @@ rec {
         sha256 = "0jyq42xfa6sghc397mx84av7fayd4xfxr4jahsqv90lmjr5xi8kf";
         authors = [ "Kathryn Long <squeeself@gmail.com>" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "crunchy";
             packageId = "crunchy";
@@ -12989,10 +11716,7 @@ rec {
             usesDefaultFeatures = false;
             features = [ "experimental_font_api" ];
           }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "smallvec"
         ];
         features = {
           "default" = [ "std" ];
@@ -13023,20 +11747,14 @@ rec {
             packageId = "bytemuck";
             features = [ "extern_crate_alloc" ];
           }
-          {
-            name = "core_maths";
-            packageId = "core_maths";
-          }
+          "core_maths"
           {
             name = "read-fonts";
             packageId = "read-fonts 0.37.0";
             usesDefaultFeatures = false;
             features = [ "libm" ];
           }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "smallvec"
         ];
         features = {
           "default" = [ "std" ];
@@ -13221,10 +11939,7 @@ rec {
           "Emil Fresk <emil.fresk@gmail.com>"
         ];
         dependencies = [
-          {
-            name = "hash32";
-            packageId = "hash32";
-          }
+          "hash32"
           {
             name = "stable_deref_trait";
             packageId = "stable_deref_trait";
@@ -13326,10 +12041,7 @@ rec {
         sha256 = "1xxxzcarz151p1b858yn5skmhyrvn8fs4ivx5km3i1kjmnr8wpvv";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "hmac";
-            packageId = "hmac";
-          }
+          "hmac"
         ];
         features = {
           "std" = [ "hmac/std" ];
@@ -13360,28 +12072,13 @@ rec {
         sha256 = "1m24sbpk572f5qhhkj4kkxvsd64rn968s0vxwvqlds76w2pp2dy1";
         authors = [ "The html5ever Project Developers" ];
         dependencies = [
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "mac";
-            packageId = "mac";
-          }
-          {
-            name = "markup5ever";
-            packageId = "markup5ever";
-          }
+          "log"
+          "mac"
+          "markup5ever"
         ];
         buildDependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -13406,14 +12103,8 @@ rec {
           "Sean McArthur <sean@seanmonstar.com>"
         ];
         dependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "itoa";
-            packageId = "itoa";
-          }
+          "bytes"
+          "itoa"
         ];
         features = {
           "default" = [ "std" ];
@@ -13435,14 +12126,8 @@ rec {
           "Sean McArthur <sean@seanmonstar.com>"
         ];
         dependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "http";
-            packageId = "http";
-          }
+          "bytes"
+          "http"
         ];
 
       };
@@ -13458,27 +12143,15 @@ rec {
           "Sean McArthur <sean@seanmonstar.com>"
         ];
         dependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
+          "bytes"
           {
             name = "futures-core";
             packageId = "futures-core";
             usesDefaultFeatures = false;
           }
-          {
-            name = "http";
-            packageId = "http";
-          }
-          {
-            name = "http-body";
-            packageId = "http-body";
-          }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "http"
+          "http-body"
+          "pin-project-lite"
         ];
         features = {
           "channel" = [ "dep:tokio" ];
@@ -13539,10 +12212,7 @@ rec {
             packageId = "atomic-waker";
             optional = true;
           }
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
+          "bytes"
           {
             name = "futures-channel";
             packageId = "futures-channel";
@@ -13558,14 +12228,8 @@ rec {
             packageId = "h2";
             optional = true;
           }
-          {
-            name = "http";
-            packageId = "http";
-          }
-          {
-            name = "http-body";
-            packageId = "http-body";
-          }
+          "http"
+          "http-body"
           {
             name = "httparse";
             packageId = "httparse";
@@ -13651,10 +12315,7 @@ rec {
         readme = "README.md";
         sha256 = "0lvz2bxpphyxmkws5ysfnydvsd0q4smbwgy254g92irjf1afda6z";
         dependencies = [
-          {
-            name = "http";
-            packageId = "http";
-          }
+          "http"
           {
             name = "hyper";
             packageId = "hyper";
@@ -13679,19 +12340,13 @@ rec {
             packageId = "rustls-native-certs";
             optional = true;
           }
-          {
-            name = "tokio";
-            packageId = "tokio";
-          }
+          "tokio"
           {
             name = "tokio-rustls";
             packageId = "tokio-rustls";
             usesDefaultFeatures = false;
           }
-          {
-            name = "tower-service";
-            packageId = "tower-service";
-          }
+          "tower-service"
         ];
         features = {
           "aws-lc-rs" = [ "rustls/aws_lc_rs" ];
@@ -13742,10 +12397,7 @@ rec {
         sha256 = "12i6iqv84axyf8hc57wq5gqz72c42jdbw7n3m9lgn04697q69bwl";
         authors = [ "Sean McArthur <sean@seanmonstar.com>" ];
         dependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
+          "bytes"
           {
             name = "futures-channel";
             packageId = "futures-channel";
@@ -13757,23 +12409,14 @@ rec {
             optional = true;
             usesDefaultFeatures = false;
           }
-          {
-            name = "http";
-            packageId = "http";
-          }
-          {
-            name = "http-body";
-            packageId = "http-body";
-          }
+          "http"
+          "http-body"
           {
             name = "httparse";
             packageId = "httparse";
             optional = true;
           }
-          {
-            name = "hyper";
-            packageId = "hyper";
-          }
+          "hyper"
           {
             name = "libc";
             packageId = "libc";
@@ -13782,10 +12425,7 @@ rec {
               { target, features }:
               (!((builtins.elem "wasm" target."family") || ("fuchsia" == target."os" or null)));
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
           {
             name = "socket2";
             packageId = "socket2";
@@ -13977,10 +12617,7 @@ rec {
         sha256 = "17r6jmj31chn7xs9698r122mapq85mfnv98bb4pg6spm0si2f67k";
         authors = [ "René Kijewski <crates.io@k6i.de>" ];
         buildDependencies = [
-          {
-            name = "cc";
-            packageId = "cc";
-          }
+          "cc"
         ];
 
       };
@@ -14620,19 +13257,13 @@ rec {
         libDoctest = false;
         authors = [ "The rust-url developers" ];
         dependencies = [
-          {
-            name = "idna_adapter";
-            packageId = "idna_adapter";
-          }
+          "idna_adapter"
           {
             name = "smallvec";
             packageId = "smallvec";
             features = [ "const_generics" ];
           }
-          {
-            name = "utf8_iter";
-            packageId = "utf8_iter";
-          }
+          "utf8_iter"
         ];
         features = {
           "compiled_data" = [ "idna_adapter/compiled_data" ];
@@ -14683,22 +13314,10 @@ rec {
         sha256 = "0w22yg30dw8nmxdc6bpik8y2sm28y15a9l5y0akbsxjy21gps2nz";
         authors = [ "Andrew Gallant <jamslam@gmail.com>" ];
         dependencies = [
-          {
-            name = "crossbeam-deque";
-            packageId = "crossbeam-deque";
-          }
-          {
-            name = "globset";
-            packageId = "globset";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "memchr";
-            packageId = "memchr";
-          }
+          "crossbeam-deque"
+          "globset"
+          "log"
+          "memchr"
           {
             name = "regex-automata";
             packageId = "regex-automata";
@@ -14713,14 +13332,8 @@ rec {
               "dfa-onepass"
             ];
           }
-          {
-            name = "same-file";
-            packageId = "same-file";
-          }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
+          "same-file"
+          "walkdir"
           {
             name = "winapi-util";
             packageId = "winapi-util";
@@ -14743,10 +13356,7 @@ rec {
             packageId = "bytemuck";
             features = [ "extern_crate_alloc" ];
           }
-          {
-            name = "byteorder-lite";
-            packageId = "byteorder-lite";
-          }
+          "byteorder-lite"
           {
             name = "color_quant";
             packageId = "color_quant";
@@ -14768,14 +13378,8 @@ rec {
             packageId = "image-webp";
             optional = true;
           }
-          {
-            name = "moxcms";
-            packageId = "moxcms";
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
+          "moxcms"
+          "num-traits"
           {
             name = "png";
             packageId = "png";
@@ -14895,10 +13499,7 @@ rec {
         readme = "README.md";
         sha256 = "0zswxdh5s3f0qr9v6lrwg822rwc8l9clj5k2mkp0d5zbycqji3bw";
         dependencies = [
-          {
-            name = "byteorder-lite";
-            packageId = "byteorder-lite";
-          }
+          "byteorder-lite"
           {
             name = "quick-error";
             packageId = "quick-error 2.0.1";
@@ -15051,14 +13652,8 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "inotify-sys";
-            packageId = "inotify-sys";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "inotify-sys"
+          "libc"
         ];
         features = {
           "default" = [ "stream" ];
@@ -15078,10 +13673,7 @@ rec {
         sha256 = "0zgkxmqa7wlsc348166rr9np4560rflzlcvsmf8xyg0i5h5zhcy0";
         authors = [ "Hanno Braun <hb@hannobraun.de>" ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
         features = {
         };
@@ -15098,10 +13690,7 @@ rec {
             packageId = "block-padding";
             optional = true;
           }
-          {
-            name = "generic-array";
-            packageId = "generic-array";
-          }
+          "generic-array"
         ];
         features = {
           "block-padding" = [ "dep:block-padding" ];
@@ -15117,10 +13706,7 @@ rec {
         sha256 = "08h27kzvb5jw74mh0ajv0nv9ggwvgqm8ynjsn2sa9jsks4cjh970";
         authors = [ "sebcrozet <developer@crozet.re>" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "js-sys";
             packageId = "js-sys";
@@ -15221,14 +13807,8 @@ rec {
         procMacro = true;
         authors = [ "Luca Barbato <lu_zero@gentoo.org>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -15294,10 +13874,7 @@ rec {
         sha256 = "1cyibrv6817cqcpf391m327ss40xlbik8wxcv5h9pj9byhksx2wj";
         authors = [ "Sean Larkin <TheLarkInn@users.noreply.github.com>" ];
         dependencies = [
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
+          "once_cell"
         ];
 
       };
@@ -15309,14 +13886,8 @@ rec {
         sha256 = "19bs5pq221d4bknnwiqqkqrnsx2in0fsk8fylxm1747iim4hjdhp";
         authors = [ "Sean Larkin <TheLarkInn@users.noreply.github.com>" ];
         dependencies = [
-          {
-            name = "is-docker";
-            packageId = "is-docker";
-          }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
+          "is-docker"
+          "once_cell"
         ];
 
       };
@@ -15636,14 +14207,8 @@ rec {
             packageId = "jiff-core";
             rename = "jcore";
           }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -15677,10 +14242,7 @@ rec {
         libPath = "lib.rs";
         authors = [ "Andrew Gallant <jamslam@gmail.com>" ];
         dependencies = [
-          {
-            name = "jiff-tzdb";
-            packageId = "jiff-tzdb";
-          }
+          "jiff-tzdb"
         ];
 
       };
@@ -15714,10 +14276,7 @@ rec {
           "Robert Bragg <robert@sixbynine.org>"
         ];
         dependencies = [
-          {
-            name = "jni-sys-macros";
-            packageId = "jni-sys-macros";
-          }
+          "jni-sys-macros"
         ];
 
       };
@@ -15730,10 +14289,7 @@ rec {
         procMacro = true;
         authors = [ "Robert Bragg <robert@sixbynine.org>" ];
         dependencies = [
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -15773,10 +14329,7 @@ rec {
         libDoctest = false;
         authors = [ "The wasm-bindgen Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "futures-util";
             packageId = "futures-util";
@@ -15820,10 +14373,7 @@ rec {
           "Sean Kerr <sean@metatomic.io>"
         ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
           {
             name = "libloading";
             packageId = "libloading";
@@ -15886,14 +14436,8 @@ rec {
         sha256 = "1sj11bbz5kx73m0bzkmwzfmmlxjnh4q94v6ya3gls2qj4idkwxld";
         authors = [ "William Orr <will@worrbase.com>" ];
         dependencies = [
-          {
-            name = "kqueue-sys";
-            packageId = "kqueue-sys";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "kqueue-sys"
+          "libc"
         ];
 
       };
@@ -15913,10 +14457,7 @@ rec {
             packageId = "bitflags 2.13.2";
             usesDefaultFeatures = false;
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
 
       };
@@ -16025,10 +14566,7 @@ rec {
         sha256 = "1li9z5q55wi81zzyifm7a4rw1xvcclsnqsqbkbvrk86bl50jzzd9";
         authors = [ "The rust-fuzz Project Developers" ];
         dependencies = [
-          {
-            name = "arbitrary";
-            packageId = "arbitrary";
-          }
+          "arbitrary"
         ];
         buildDependencies = [
           {
@@ -16342,10 +14880,7 @@ rec {
         sha256 = "0qphc1c0cbbx43pwm6isnwzwbg6nsxjh7jah04n1sg5h4p0qgbhg";
         authors = [ "Kornel <kornel@geekhood.net>" ];
         dependencies = [
-          {
-            name = "imgref";
-            packageId = "imgref";
-          }
+          "imgref"
         ];
 
       };
@@ -16373,23 +14908,14 @@ rec {
             name = "bitflags";
             packageId = "bitflags 1.3.2";
           }
-          {
-            name = "fluent-uri";
-            packageId = "fluent-uri";
-          }
+          "fluent-uri"
           {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
           }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "serde_repr";
-            packageId = "serde_repr";
-          }
+          "serde_json"
+          "serde_repr"
         ];
         features = {
           "default" = [ ];
@@ -16497,10 +15023,7 @@ rec {
           "Hendrik Sollich <hendrik@hoodie.de>"
         ];
         dependencies = [
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "objc2";
             packageId = "objc2 0.6.5";
@@ -16509,10 +15032,7 @@ rec {
             name = "objc2-foundation";
             packageId = "objc2-foundation 0.3.2";
           }
-          {
-            name = "time";
-            packageId = "time";
-          }
+          "time"
           {
             name = "uuid";
             packageId = "uuid";
@@ -16520,10 +15040,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "cc";
-            packageId = "cc";
-          }
+          "cc"
         ];
 
       };
@@ -16545,10 +15062,7 @@ rec {
         sha256 = "1jqr77j89pwszv51fmnknzvd53i1nkmcr8rjrvcxhm4dx1zr1fv2";
         authors = [ "Steven Sheldon" ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
 
       };
@@ -16591,32 +15105,17 @@ rec {
         libPath = "lib.rs";
         authors = [ "The html5ever Project Developers" ];
         dependencies = [
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "phf";
             packageId = "phf 0.11.3";
           }
-          {
-            name = "string_cache";
-            packageId = "string_cache";
-          }
-          {
-            name = "tendril";
-            packageId = "tendril";
-          }
+          "string_cache"
+          "tendril"
         ];
         buildDependencies = [
-          {
-            name = "phf_codegen";
-            packageId = "phf_codegen";
-          }
-          {
-            name = "string_cache_codegen";
-            packageId = "string_cache_codegen";
-          }
+          "phf_codegen"
+          "string_cache_codegen"
         ];
 
       };
@@ -16629,22 +15128,10 @@ rec {
         libPath = "lib.rs";
         authors = [ "The html5ever Project Developers" ];
         dependencies = [
-          {
-            name = "html5ever";
-            packageId = "html5ever";
-          }
-          {
-            name = "markup5ever";
-            packageId = "markup5ever";
-          }
-          {
-            name = "tendril";
-            packageId = "tendril";
-          }
-          {
-            name = "xml5ever";
-            packageId = "xml5ever";
-          }
+          "html5ever"
+          "markup5ever"
+          "tendril"
+          "xml5ever"
         ];
 
       };
@@ -16654,10 +15141,7 @@ rec {
         edition = "2021";
         sha256 = "06cmvhj4n36459g327ng5dnj8d58qs472pv5ahlhm7ynxl6g78cf";
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "rayon";
             packageId = "rayon";
@@ -16683,10 +15167,7 @@ rec {
         libName = "md5";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "digest";
             packageId = "digest 0.10.7";
@@ -16758,10 +15239,7 @@ rec {
         sha256 = "12i17wh9a9plx869g7j4whf62xw68k5zd4k0k5nh6ys5mszid028";
         authors = [ "Gilad Naaman <gilad.naaman@gmail.com>" ];
         buildDependencies = [
-          {
-            name = "autocfg";
-            packageId = "autocfg";
-          }
+          "autocfg"
         ];
         features = {
           "default" = [ ];
@@ -16785,20 +15263,11 @@ rec {
         sha256 = "03jmg3yx6j39mg0kayf7w4a886dl3j15y8zs119zw01ccy74zi7p";
         authors = [ "Austin Bonander <austin.bonander@gmail.com>" ];
         dependencies = [
-          {
-            name = "mime";
-            packageId = "mime";
-          }
-          {
-            name = "unicase";
-            packageId = "unicase";
-          }
+          "mime"
+          "unicase"
         ];
         buildDependencies = [
-          {
-            name = "unicase";
-            packageId = "unicase";
-          }
+          "unicase"
         ];
         features = {
           "default" = [ "rev-mappings" ];
@@ -16968,14 +15437,8 @@ rec {
         sha256 = "148ily5j1qidv6z0rcamzb3mhlsx1bwjjgsjaj8cyk5gw8nwffy4";
         authors = [ "Radzivon Bartoshyk" ];
         dependencies = [
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
-          {
-            name = "pxfm";
-            packageId = "pxfm";
-          }
+          "num-traits"
+          "pxfm"
         ];
         features = {
           "any_to_any" = [ "lut" ];
@@ -17046,10 +15509,7 @@ rec {
             packageId = "multiversion-macros";
             usesDefaultFeatures = false;
           }
-          {
-            name = "target-features";
-            packageId = "target-features";
-          }
+          "target-features"
         ];
         features = {
           "default" = [ "std" ];
@@ -17069,14 +15529,8 @@ rec {
         procMacro = true;
         authors = [ "Caleb Zulawski <caleb.zulawski@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -17088,10 +15542,7 @@ rec {
               "printing"
             ];
           }
-          {
-            name = "target-features";
-            packageId = "target-features";
-          }
+          "target-features"
         ];
         features = {
           "default" = [ "std" ];
@@ -17130,10 +15581,7 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "codespan-reporting";
             packageId = "codespan-reporting";
@@ -17164,14 +15612,8 @@ rec {
             packageId = "libm";
             usesDefaultFeatures = false;
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "naga-types";
-            packageId = "naga-types";
-          }
+          "log"
+          "naga-types"
           {
             name = "num-traits";
             packageId = "num-traits";
@@ -17208,10 +15650,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
-          }
+          "cfg_aliases"
         ];
         features = {
           "arbitrary" = [
@@ -17491,14 +15930,8 @@ rec {
             optional = true;
             target = { target, features }: ("macos" == target."os" or null);
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "libc"
+          "log"
           {
             name = "mio";
             packageId = "mio";
@@ -17533,10 +15966,7 @@ rec {
             target = { target, features }: ("macos" == target."os" or null);
             features = [ "os-ext" ];
           }
-          {
-            name = "notify-types";
-            packageId = "notify-types";
-          }
+          "notify-types"
           {
             name = "objc2-core-foundation";
             packageId = "objc2-core-foundation";
@@ -17565,10 +15995,7 @@ rec {
               "FSEvents"
             ];
           }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
+          "walkdir"
           {
             name = "windows-sys";
             packageId = "windows-sys 0.61.2";
@@ -17630,10 +16057,7 @@ rec {
             packageId = "futures-lite";
             target = { target, features }: ((target."unix" or false) && (!("macos" == target."os" or null)));
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "mac-notification-sys";
             packageId = "mac-notification-sys";
@@ -17881,10 +16305,7 @@ rec {
           "The Rust Project Developers"
         ];
         dependencies = [
-          {
-            name = "libm";
-            packageId = "libm";
-          }
+          "libm"
           {
             name = "num-integer";
             packageId = "num-integer";
@@ -17902,10 +16323,7 @@ rec {
             usesDefaultFeatures = false;
             features = [ "i128" ];
           }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
+          "once_cell"
           {
             name = "rand";
             packageId = "rand 0.9.5";
@@ -18007,14 +16425,8 @@ rec {
         procMacro = true;
         authors = [ "The Rust Project Developers" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -18142,10 +16554,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "autocfg";
-            packageId = "autocfg";
-          }
+          "autocfg"
         ];
         features = {
           "default" = [ "std" ];
@@ -18187,10 +16596,7 @@ rec {
         sha256 = "1cbpf6kz8a244nn1qzl3xyhmp05gsg4n313c9m3567625d3innwi";
         authors = [ "Steven Sheldon" ];
         dependencies = [
-          {
-            name = "malloc_buf";
-            packageId = "malloc_buf";
-          }
+          "malloc_buf"
           {
             name = "objc_exception";
             packageId = "objc_exception";
@@ -18213,18 +16619,9 @@ rec {
         sha256 = "1y9bwb3m5fdq7w7i4bnds067dhm4qxv4m1mbg9y61j9nkrjipp8s";
         authors = [ "Steven Sheldon" ];
         dependencies = [
-          {
-            name = "block";
-            packageId = "block";
-          }
-          {
-            name = "objc";
-            packageId = "objc";
-          }
-          {
-            name = "objc_id";
-            packageId = "objc_id";
-          }
+          "block"
+          "objc"
+          "objc_id"
         ];
 
       };
@@ -30648,10 +29045,7 @@ rec {
         sha256 = "191cmdmlypp6piw67y4m8y5swlxf5w0ss8n1lk5xd2l1ans0z5xd";
         authors = [ "Steven Sheldon" ];
         buildDependencies = [
-          {
-            name = "cc";
-            packageId = "cc";
-          }
+          "cc"
         ];
 
       };
@@ -30663,10 +29057,7 @@ rec {
         sha256 = "0fq71hnp2sdblaighjc82yrac3adfmqzhpr11irhvdfp9gdlsbf9";
         authors = [ "Steven Sheldon" ];
         dependencies = [
-          {
-            name = "objc";
-            packageId = "objc";
-          }
+          "objc"
         ];
 
       };
@@ -30865,19 +29256,13 @@ rec {
             packageId = "digest 0.10.7";
             optional = true;
           }
-          {
-            name = "endi";
-            packageId = "endi";
-          }
+          "endi"
           {
             name = "futures-lite";
             packageId = "futures-lite";
             optional = true;
           }
-          {
-            name = "futures-util";
-            packageId = "futures-util";
-          }
+          "futures-util"
           {
             name = "getrandom";
             packageId = "getrandom 0.4.4";
@@ -30897,10 +29282,7 @@ rec {
             packageId = "md-5";
             optional = true;
           }
-          {
-            name = "num";
-            packageId = "num";
-          }
+          "num"
           {
             name = "num-bigint-dig";
             packageId = "num-bigint-dig";
@@ -30916,10 +29298,7 @@ rec {
             packageId = "serde";
             features = [ "derive" ];
           }
-          {
-            name = "serde_bytes";
-            packageId = "serde_bytes";
-          }
+          "serde_bytes"
           {
             name = "sha2";
             packageId = "sha2 0.10.9";
@@ -31146,14 +29525,8 @@ rec {
           "Zeeshan Ali Khan <zeeshanak@gnome.org>"
         ];
         dependencies = [
-          {
-            name = "futures-core";
-            packageId = "futures-core";
-          }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "futures-core"
+          "pin-project-lite"
         ];
 
       };
@@ -31204,14 +29577,8 @@ rec {
         sha256 = "06jsqh9aqmc94j2rlm8gpccilqm6bskbd67zf6ypfc0f4m9p91ck";
         authors = [ "Amanieu d'Antras <amanieu@gmail.com>" ];
         dependencies = [
-          {
-            name = "lock_api";
-            packageId = "lock_api";
-          }
-          {
-            name = "parking_lot_core";
-            packageId = "parking_lot_core";
-          }
+          "lock_api"
+          "parking_lot_core"
         ];
         features = {
           "arc_lock" = [ "lock_api/arc_lock" ];
@@ -31236,10 +29603,7 @@ rec {
         sha256 = "1hb4rggy70fwa1w9nb0svbyflzdc69h047482v2z3sx2hmcnh896";
         authors = [ "Amanieu d'Antras <amanieu@gmail.com>" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "libc";
             packageId = "libc";
@@ -31250,10 +29614,7 @@ rec {
             packageId = "redox_syscall";
             target = { target, features }: ("redox" == target."os" or null);
           }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "smallvec"
           {
             name = "windows-link";
             packageId = "windows-link 0.2.1";
@@ -31300,14 +29661,8 @@ rec {
         sha256 = "1lssir0s1cmrpzzrk49jm31nkssh2j715gryww6700x79rxpwyqb";
         authors = [ "Patrick Walton <pcwalton@mimiga.net>" ];
         dependencies = [
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "pathfinder_simd";
-            packageId = "pathfinder_simd";
-          }
+          "log"
+          "pathfinder_simd"
         ];
 
       };
@@ -31318,10 +29673,7 @@ rec {
         sha256 = "1zv0rc7iwwfgz5ibchcxqxwbzwpl3jwfq7hq2w9ga2andbk84ql6";
         authors = [ "Patrick Walton <pcwalton@mimiga.net>" ];
         buildDependencies = [
-          {
-            name = "rustc_version";
-            packageId = "rustc_version";
-          }
+          "rustc_version"
         ];
         features = {
         };
@@ -31397,14 +29749,8 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "c-enum";
-            packageId = "c-enum";
-          }
-          {
-            name = "perf-event-open-sys2";
-            packageId = "perf-event-open-sys2";
-          }
+          "c-enum"
+          "perf-event-open-sys2"
         ];
         features = {
           "arbitrary" = [ "dep:arbitrary" ];
@@ -31422,14 +29768,8 @@ rec {
           "Jim Blandy <jimb@red-bean.com>"
         ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
-          {
-            name = "memoffset";
-            packageId = "memoffset";
-          }
+          "libc"
+          "memoffset"
         ];
 
       };
@@ -31449,26 +29789,11 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "c-enum";
-            packageId = "c-enum";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
-          {
-            name = "memmap2";
-            packageId = "memmap2";
-          }
-          {
-            name = "perf-event-data";
-            packageId = "perf-event-data";
-          }
-          {
-            name = "perf-event-open-sys2";
-            packageId = "perf-event-open-sys2";
-          }
+          "c-enum"
+          "libc"
+          "memmap2"
+          "perf-event-data"
+          "perf-event-open-sys2"
         ];
         features = {
         };
@@ -31644,14 +29969,8 @@ rec {
             packageId = "phf_shared 0.14.0";
             usesDefaultFeatures = false;
           }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -31680,10 +29999,7 @@ rec {
         sha256 = "1rallyvh28jqd9i916gk5gk2igdmzlgvv5q0l3xbf3m6y8pbrsk7";
         authors = [ "Steven Fackler <sfackler@gmail.com>" ];
         dependencies = [
-          {
-            name = "siphasher";
-            packageId = "siphasher";
-          }
+          "siphasher"
         ];
         features = {
           "default" = [ "std" ];
@@ -31703,10 +30019,7 @@ rec {
         sha256 = "12dalcsaq83pfydhq81195aal0ld9vdx3swz6kk9ncfrw8kr1zf6";
         authors = [ "Steven Fackler <sfackler@gmail.com>" ];
         dependencies = [
-          {
-            name = "siphasher";
-            packageId = "siphasher";
-          }
+          "siphasher"
         ];
         features = {
           "default" = [ "std" ];
@@ -31737,10 +30050,7 @@ rec {
         readme = "README.md";
         sha256 = "1jac2z46kb5yng2f968w3z7b2y7n0dyawv8accid9fq88wzi5hm6";
         dependencies = [
-          {
-            name = "pin-project-internal";
-            packageId = "pin-project-internal";
-          }
+          "pin-project-internal"
         ];
 
       };
@@ -31751,14 +30061,8 @@ rec {
         sha256 = "0mkpz2ilap8nl4kblixc9a03rwbmn87vca5k9gjc2i7rdpyki29m";
         procMacro = true;
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -31794,10 +30098,7 @@ rec {
           "John Nunley <dev@notgull.net>"
         ];
         dependencies = [
-          {
-            name = "atomic-waker";
-            packageId = "atomic-waker";
-          }
+          "atomic-waker"
           {
             name = "fastrand";
             packageId = "fastrand";
@@ -31847,14 +30148,8 @@ rec {
         sha256 = "0ixpy9svpmr2rkzkxvvdpysjjky4gw104d73n7pi2jbs7m06zsss";
         authors = [ "Hao Hou <haohou302@gmail.com>" ];
         dependencies = [
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
-          {
-            name = "plotters-backend";
-            packageId = "plotters-backend";
-          }
+          "num-traits"
+          "plotters-backend"
           {
             name = "plotters-svg";
             packageId = "plotters-svg";
@@ -31968,10 +30263,7 @@ rec {
         sha256 = "0w56sxaa2crpasa1zj0bhxzihlapqfkncggavyngg0w86anf5fji";
         authors = [ "Hao Hou <haohou302@gmail.com>" ];
         dependencies = [
-          {
-            name = "plotters-backend";
-            packageId = "plotters-backend";
-          }
+          "plotters-backend"
         ];
         features = {
           "bitmap_encoder" = [ "image" ];
@@ -31990,18 +30282,9 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "crc32fast";
-            packageId = "crc32fast";
-          }
-          {
-            name = "fdeflate";
-            packageId = "fdeflate";
-          }
-          {
-            name = "flate2";
-            packageId = "flate2";
-          }
+          "crc32fast"
+          "fdeflate"
+          "flate2"
           {
             name = "miniz_oxide";
             packageId = "miniz_oxide 0.8.9";
@@ -32024,10 +30307,7 @@ rec {
           "John Nunley <dev@notgull.net>"
         ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "concurrent-queue";
             packageId = "concurrent-queue";
@@ -32173,31 +30453,16 @@ rec {
         sha256 = "1hfk0rdwgv87aicna89ak0y3kz9ayakn28vwjdvgnx18cccbcgxg";
         authors = [ "Austin Jones <implAustin@gmail.com>" ];
         dependencies = [
-          {
-            name = "atomic";
-            packageId = "atomic";
-          }
-          {
-            name = "crossbeam-queue";
-            packageId = "crossbeam-queue";
-          }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
-          {
-            name = "pin-project";
-            packageId = "pin-project";
-          }
+          "atomic"
+          "crossbeam-queue"
+          "parking_lot"
+          "pin-project"
           {
             name = "pollster";
             packageId = "pollster 0.2.5";
             optional = true;
           }
-          {
-            name = "static_assertions";
-            packageId = "static_assertions";
-          }
+          "static_assertions"
           {
             name = "thiserror";
             packageId = "thiserror 1.0.69";
@@ -32357,10 +30622,7 @@ rec {
           "Alex Crichton <alex@alexcrichton.com>"
         ];
         dependencies = [
-          {
-            name = "unicode-ident";
-            packageId = "unicode-ident";
-          }
+          "unicode-ident"
         ];
         features = {
           "default" = [ "proc-macro" ];
@@ -32472,10 +30734,7 @@ rec {
             usesDefaultFeatures = false;
             features = [ "rng" ];
           }
-          {
-            name = "core_detect";
-            packageId = "core_detect";
-          }
+          "core_detect"
           {
             name = "num-traits";
             packageId = "num-traits";
@@ -32492,10 +30751,7 @@ rec {
             usesDefaultFeatures = false;
             features = [ "alloc" ];
           }
-          {
-            name = "rand_xorshift";
-            packageId = "rand_xorshift";
-          }
+          "rand_xorshift"
           {
             name = "regex-syntax";
             packageId = "regex-syntax";
@@ -32512,10 +30768,7 @@ rec {
             packageId = "tempfile";
             optional = true;
           }
-          {
-            name = "unarray";
-            packageId = "unarray";
-          }
+          "unarray"
         ];
         features = {
           "attr-macro" = [ "proptest-macro" ];
@@ -32585,14 +30838,8 @@ rec {
             name = "convert_case";
             packageId = "convert_case 0.11.0";
           }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -32622,10 +30869,7 @@ rec {
         libDoctest = false;
         authors = [ "Ivan Smirnov <rust@ivan.smirnov.ie>" ];
         dependencies = [
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "bytemuck"
         ];
         features = {
           "default" = [ "std" ];
@@ -32664,10 +30908,7 @@ rec {
         readme = "README.md";
         sha256 = "1h9y8zry34r3mxfd5vqfj50vvvzvri4kzbx5d657jkqjalg4aq76";
         dependencies = [
-          {
-            name = "memchr";
-            packageId = "memchr";
-          }
+          "memchr"
         ];
         features = {
           "arbitrary" = [ "dep:arbitrary" ];
@@ -32690,14 +30931,8 @@ rec {
         readme = "README.md";
         sha256 = "04cxgnriz43bzhicvvjjj0sjv8l7rbdrrx9ywfkmbhl5j4zf4la0";
         dependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "bytes"
+          "pin-project-lite"
           {
             name = "quinn-proto";
             packageId = "quinn-proto";
@@ -32753,10 +30988,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
-          }
+          "cfg_aliases"
         ];
         features = {
           "__rustls-post-quantum-test" = [
@@ -32833,10 +31065,7 @@ rec {
         edition = "2021";
         sha256 = "1gpg5d36v8wrm1hjrrz8jfcyflcnv8lva2sxl4wh8kzyap50qx8f";
         dependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
+          "bytes"
           {
             name = "getrandom";
             packageId = "getrandom 0.4.4";
@@ -32846,18 +31075,12 @@ rec {
               ((builtins.elem "wasm" target."family") && ("unknown" == target."os" or null));
             features = [ "wasm_js" ];
           }
-          {
-            name = "lru-slab";
-            packageId = "lru-slab";
-          }
+          "lru-slab"
           {
             name = "rand";
             packageId = "rand 0.10.5";
           }
-          {
-            name = "rand_pcg";
-            packageId = "rand_pcg";
-          }
+          "rand_pcg"
           {
             name = "ring";
             packageId = "ring";
@@ -32890,10 +31113,7 @@ rec {
               ((builtins.elem "wasm" target."family") && ("unknown" == target."os" or null));
             features = [ "web" ];
           }
-          {
-            name = "slab";
-            packageId = "slab";
-          }
+          "slab"
           {
             name = "thiserror";
             packageId = "thiserror 2.0.21";
@@ -32969,10 +31189,7 @@ rec {
         edition = "2021";
         sha256 = "05phk0ragk1655pxkbfvjxxb5i5b1i4nbjjnvgsdqfc6y5yr0rmg";
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
           {
             name = "once_cell";
             packageId = "once_cell";
@@ -33004,10 +31221,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
-          }
+          "cfg_aliases"
         ];
         features = {
           "default" = [
@@ -33458,40 +31672,22 @@ rec {
         sha256 = "0axk3ji3jmlr81svmsy5zvj8shmhpp8lz5nyghkq752xx1bdvdj3";
         authors = [ "Thomas Daede <tdaede@xiph.org>" ];
         dependencies = [
-          {
-            name = "aligned-vec";
-            packageId = "aligned-vec";
-          }
+          "aligned-vec"
           {
             name = "arbitrary";
             packageId = "arbitrary";
             target = { target, features }: (target."fuzzing" or false);
           }
-          {
-            name = "arg_enum_proc_macro";
-            packageId = "arg_enum_proc_macro";
-          }
-          {
-            name = "arrayvec";
-            packageId = "arrayvec";
-          }
+          "arg_enum_proc_macro"
+          "arrayvec"
           {
             name = "av-scenechange";
             packageId = "av-scenechange";
             usesDefaultFeatures = false;
           }
-          {
-            name = "av1-grain";
-            packageId = "av1-grain";
-          }
-          {
-            name = "bitstream-io";
-            packageId = "bitstream-io";
-          }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "av1-grain"
+          "bitstream-io"
+          "cfg-if"
           {
             name = "interpolate_name";
             packageId = "interpolate_name";
@@ -33501,49 +31697,25 @@ rec {
             name = "itertools";
             packageId = "itertools 0.14.0";
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
           {
             name = "libfuzzer-sys";
             packageId = "libfuzzer-sys";
             target = { target, features }: (target."fuzzing" or false);
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "maybe-rayon";
             packageId = "maybe-rayon";
             rename = "rayon";
             usesDefaultFeatures = false;
           }
-          {
-            name = "new_debug_unreachable";
-            packageId = "new_debug_unreachable";
-          }
-          {
-            name = "noop_proc_macro";
-            packageId = "noop_proc_macro";
-          }
-          {
-            name = "num-derive";
-            packageId = "num-derive";
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
-          {
-            name = "paste";
-            packageId = "paste";
-          }
-          {
-            name = "profiling";
-            packageId = "profiling";
-          }
+          "new_debug_unreachable"
+          "noop_proc_macro"
+          "num-derive"
+          "num-traits"
+          "paste"
+          "profiling"
           {
             name = "rand";
             packageId = "rand 0.9.5";
@@ -33554,18 +31726,12 @@ rec {
             packageId = "rand_chacha 0.9.0";
             target = { target, features }: (target."fuzzing" or false);
           }
-          {
-            name = "simd_helpers";
-            packageId = "simd_helpers";
-          }
+          "simd_helpers"
           {
             name = "thiserror";
             packageId = "thiserror 2.0.21";
           }
-          {
-            name = "v_frame";
-            packageId = "v_frame";
-          }
+          "v_frame"
           {
             name = "wasm-bindgen";
             packageId = "wasm-bindgen";
@@ -33573,10 +31739,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "built";
-            packageId = "built";
-          }
+          "built"
         ];
         features = {
           "aom-sys" = [ "dep:aom-sys" ];
@@ -33667,18 +31830,9 @@ rec {
         sha256 = "0ifcpczxf6kcsqlky08vbjrvw9yd1m9mfszywxdhy6wpglci08z5";
         authors = [ "Kornel Lesiński <kornel@geekhood.net>" ];
         dependencies = [
-          {
-            name = "avif-serialize";
-            packageId = "avif-serialize";
-          }
-          {
-            name = "imgref";
-            packageId = "imgref";
-          }
-          {
-            name = "loop9";
-            packageId = "loop9";
-          }
+          "avif-serialize"
+          "imgref"
+          "loop9"
           {
             name = "quick-error";
             packageId = "quick-error 2.0.1";
@@ -33809,10 +31963,7 @@ rec {
             packageId = "either";
             usesDefaultFeatures = false;
           }
-          {
-            name = "rayon-core";
-            packageId = "rayon-core";
-          }
+          "rayon-core"
         ];
         features = {
           "web_spin_lock" = [
@@ -33829,14 +31980,8 @@ rec {
         readme = "README.md";
         sha256 = "14dbr0sq83a6lf1rfjq5xdpk5r6zgzvmzs5j6110vlv2007qpq92";
         dependencies = [
-          {
-            name = "crossbeam-deque";
-            packageId = "crossbeam-deque";
-          }
-          {
-            name = "crossbeam-utils";
-            packageId = "crossbeam-utils";
-          }
+          "crossbeam-deque"
+          "crossbeam-utils"
         ];
         features = {
           "web_spin_lock" = [ "dep:wasm_sync" ];
@@ -33849,10 +31994,7 @@ rec {
         readme = "README.md";
         sha256 = "1r82vwrmsai9i7bgmnblb7sn08k2kca75lpz0x9v3yijy2mlyqvv";
         dependencies = [
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "bytemuck"
           {
             name = "core_maths";
             packageId = "core_maths";
@@ -33886,10 +32028,7 @@ rec {
         readme = "README.md";
         sha256 = "02c7q458gz6cfsyryiss5w6xp0k8dl2n4l1gncjrhidg9mkpssh4";
         dependencies = [
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "bytemuck"
           {
             name = "font-types";
             packageId = "font-types 0.12.7";
@@ -33927,10 +32066,7 @@ rec {
         readme = "README.md";
         sha256 = "15rqjpiqkvik44p1lh2izlx3khjsfxl8agngpfyafc0hd27jz7d3";
         dependencies = [
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "bytemuck"
           {
             name = "foldhash";
             packageId = "foldhash";
@@ -34093,10 +32229,7 @@ rec {
         sha256 = "1hv5sf0j7b65gz2g57c3wp0fzr5r3807dywf6fap455lwjs0yi3y";
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
-          {
-            name = "ref-cast-impl";
-            packageId = "ref-cast-impl";
-          }
+          "ref-cast-impl"
         ];
 
       };
@@ -34108,14 +32241,8 @@ rec {
         procMacro = true;
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -34468,10 +32595,7 @@ rec {
         crateBin = [ ];
         sha256 = "1s5ychjplh6i9gxhmxc3xm5w92m685v99sch462bz897cx5q8whm";
         dependencies = [
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "bytemuck"
           {
             name = "gif";
             packageId = "gif";
@@ -34482,27 +32606,15 @@ rec {
             packageId = "image-webp";
             optional = true;
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "pico-args";
             packageId = "pico-args";
             features = [ "eq-separator" ];
           }
-          {
-            name = "rgb";
-            packageId = "rgb";
-          }
-          {
-            name = "svgtypes";
-            packageId = "svgtypes";
-          }
-          {
-            name = "tiny-skia";
-            packageId = "tiny-skia";
-          }
+          "rgb"
+          "svgtypes"
+          "tiny-skia"
           {
             name = "usvg";
             packageId = "usvg";
@@ -34630,10 +32742,7 @@ rec {
                 && (("android" == target."os" or null) || ("linux" == target."os" or null))
               );
           }
-          {
-            name = "untrusted";
-            packageId = "untrusted";
-          }
+          "untrusted"
           {
             name = "windows-sys";
             packageId = "windows-sys 0.52.0";
@@ -34736,18 +32845,9 @@ rec {
         sha256 = "1bdqvhb3r41zg11ihz5vyfrnzgicyn1h5017d3mkm1m2yw65i3z9";
         authors = [ "pyrossh" ];
         dependencies = [
-          {
-            name = "rust-embed-impl";
-            packageId = "rust-embed-impl";
-          }
-          {
-            name = "rust-embed-utils";
-            packageId = "rust-embed-utils";
-          }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
+          "rust-embed-impl"
+          "rust-embed-utils"
+          "walkdir"
         ];
         features = {
           "actix" = [
@@ -34817,22 +32917,10 @@ rec {
         procMacro = true;
         authors = [ "pyrossh" ];
         dependencies = [
-          {
-            name = "mime_guess";
-            packageId = "mime_guess";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "rust-embed-utils";
-            packageId = "rust-embed-utils";
-          }
+          "mime_guess"
+          "proc-macro2"
+          "quote"
+          "rust-embed-utils"
           {
             name = "shellexpand";
             packageId = "shellexpand";
@@ -34849,10 +32937,7 @@ rec {
               "printing"
             ];
           }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
+          "walkdir"
         ];
         features = {
           "include-exclude" = [ "rust-embed-utils/include-exclude" ];
@@ -34882,10 +32967,7 @@ rec {
             name = "sha2";
             packageId = "sha2 0.11.3";
           }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
+          "walkdir"
         ];
         features = {
           "compression" = [ "include-flate" ];
@@ -34908,28 +32990,13 @@ rec {
         sha256 = "0zvdj1w2prvfwqbwf0zjlrh2f4xwjp7x5iamjijkiiv1chzff0l5";
         authors = [ "Jason Lee <huacnlee@gmail.com>" ];
         dependencies = [
-          {
-            name = "rust-i18n-macro";
-            packageId = "rust-i18n-macro";
-          }
-          {
-            name = "rust-i18n-support";
-            packageId = "rust-i18n-support";
-          }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "rust-i18n-macro"
+          "rust-i18n-support"
+          "smallvec"
         ];
         buildDependencies = [
-          {
-            name = "globwalk";
-            packageId = "globwalk";
-          }
-          {
-            name = "regex";
-            packageId = "regex";
-          }
+          "globwalk"
+          "regex"
         ];
         features = {
           "load-path" = [ "rust-i18n-support/codegen" ];
@@ -34944,19 +33011,13 @@ rec {
         sha256 = "1ipjj17i0983i63k1h31wlrl510814i5pj7hp5b8s426kpfjhjnm";
         procMacro = true;
         dependencies = [
-          {
-            name = "glob";
-            packageId = "glob";
-          }
+          "glob"
           {
             name = "proc-macro2";
             packageId = "proc-macro2";
             features = [ "span-locations" ];
           }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "quote"
           {
             name = "rust-i18n-support";
             packageId = "rust-i18n-support";
@@ -34967,10 +33028,7 @@ rec {
             packageId = "serde";
             features = [ "derive" ];
           }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
+          "serde_json"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -34990,18 +33048,9 @@ rec {
         readme = "README.md";
         sha256 = "1h1paw29fvxlyc3bbrqmz8lb3zdi1k1kbn9ck51n1g8wf2lw41p8";
         dependencies = [
-          {
-            name = "arc-swap";
-            packageId = "arc-swap";
-          }
-          {
-            name = "base62";
-            packageId = "base62";
-          }
-          {
-            name = "foldhash";
-            packageId = "foldhash";
-          }
+          "arc-swap"
+          "base62"
+          "foldhash"
           {
             name = "globwalk";
             packageId = "globwalk";
@@ -35033,10 +33082,7 @@ rec {
             packageId = "serde_json";
             optional = true;
           }
-          {
-            name = "siphasher";
-            packageId = "siphasher";
-          }
+          "siphasher"
           {
             name = "toml";
             packageId = "toml 0.8.23";
@@ -35110,10 +33156,7 @@ rec {
         readme = "README.md";
         sha256 = "14lvdsmr5si5qbqzrajgb6vfn69k0sfygrvfvr2mps26xwi3mjyg";
         dependencies = [
-          {
-            name = "semver";
-            packageId = "semver";
-          }
+          "semver"
         ];
 
       };
@@ -35485,10 +33528,7 @@ rec {
             packageId = "subtle";
             usesDefaultFeatures = false;
           }
-          {
-            name = "zeroize";
-            packageId = "zeroize";
-          }
+          "zeroize"
         ];
         features = {
           "aws-lc-rs" = [ "aws_lc_rs" ];
@@ -35650,10 +33690,7 @@ rec {
             rename = "pki-types";
             usesDefaultFeatures = false;
           }
-          {
-            name = "untrusted";
-            packageId = "untrusted";
-          }
+          "untrusted"
         ];
         features = {
           "alloc" = [
@@ -35702,18 +33739,12 @@ rec {
         sha256 = "1qkf9rvz2irb1wlbkrhrns8n9hnax48z1lgql5nqyr2fyagzfsyc";
         authors = [ "Jason Lingle" ];
         dependencies = [
-          {
-            name = "fnv";
-            packageId = "fnv";
-          }
+          "fnv"
           {
             name = "quick-error";
             packageId = "quick-error 1.2.3";
           }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
+          "tempfile"
           {
             name = "wait-timeout";
             packageId = "wait-timeout";
@@ -35777,10 +33808,7 @@ rec {
         sha256 = "0vnzz8smh3ixzy297898mwzfx0r5aadz2vxsbafwlxsaywk8hl5b";
         authors = [ "Graham Esau <gesau@hotmail.co.uk>" ];
         dependencies = [
-          {
-            name = "dyn-clone";
-            packageId = "dyn-clone";
-          }
+          "dyn-clone"
           {
             name = "indexmap";
             packageId = "indexmap";
@@ -35788,10 +33816,7 @@ rec {
             optional = true;
             usesDefaultFeatures = false;
           }
-          {
-            name = "ref-cast";
-            packageId = "ref-cast";
-          }
+          "ref-cast"
           {
             name = "schemars_derive";
             packageId = "schemars_derive";
@@ -35851,18 +33876,9 @@ rec {
         procMacro = true;
         authors = [ "Graham Esau <gesau@hotmail.co.uk>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "serde_derive_internals";
-            packageId = "serde_derive_internals";
-          }
+          "proc-macro2"
+          "quote"
+          "serde_derive_internals"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -35898,10 +33914,7 @@ rec {
         sha256 = "0knn97lc4j304wdz8b4ssb4f8njqwqml0k7zwp7n0jf9gasywphs";
         authors = [ "Per Johansson <mail@perjohansson.net>" ];
         dependencies = [
-          {
-            name = "screencapturekit-sys";
-            packageId = "screencapturekit-sys";
-          }
+          "screencapturekit-sys"
         ];
         features = {
         };
@@ -35913,31 +33926,16 @@ rec {
         sha256 = "0q2cvqmwh4hci33ypx7gwlg5xmkgxq9qh695h3h7z7nlyxbinh92";
         authors = [ "Per Johansson <mail@perjohansson.net>" ];
         dependencies = [
-          {
-            name = "block";
-            packageId = "block";
-          }
-          {
-            name = "dispatch";
-            packageId = "dispatch";
-          }
+          "block"
+          "dispatch"
           {
             name = "objc";
             packageId = "objc";
             features = [ "exception" ];
           }
-          {
-            name = "objc-foundation";
-            packageId = "objc-foundation";
-          }
-          {
-            name = "objc_id";
-            packageId = "objc_id";
-          }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
+          "objc-foundation"
+          "objc_id"
+          "once_cell"
         ];
         features = {
         };
@@ -35976,14 +33974,8 @@ rec {
             name = "core-foundation";
             packageId = "core-foundation 0.10.1";
           }
-          {
-            name = "core-foundation-sys";
-            packageId = "core-foundation-sys";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "core-foundation-sys"
+          "libc"
           {
             name = "security-framework-sys";
             packageId = "security-framework-sys";
@@ -36019,14 +34011,8 @@ rec {
           "Kornel <kornel@geekhood.net>"
         ];
         dependencies = [
-          {
-            name = "core-foundation-sys";
-            packageId = "core-foundation-sys";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "core-foundation-sys"
+          "libc"
         ];
         features = {
           "default" = [ "OSX_10_13" ];
@@ -36157,10 +34143,7 @@ rec {
             packageId = "num-traits";
             optional = true;
           }
-          {
-            name = "serde_core";
-            packageId = "serde_core";
-          }
+          "serde_core"
           {
             name = "smallvec";
             packageId = "smallvec";
@@ -36379,10 +34362,7 @@ rec {
             optional = true;
             usesDefaultFeatures = false;
           }
-          {
-            name = "itoa";
-            packageId = "itoa";
-          }
+          "itoa"
           {
             name = "memchr";
             packageId = "memchr";
@@ -36399,10 +34379,7 @@ rec {
             packageId = "serde_core";
             usesDefaultFeatures = false;
           }
-          {
-            name = "zmij";
-            packageId = "zmij";
-          }
+          "zmij"
         ];
         features = {
           "alloc" = [ "serde_core/alloc" ];
@@ -36436,14 +34413,8 @@ rec {
         procMacro = true;
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -36509,22 +34480,10 @@ rec {
         sha256 = "1zgklbdaysj3230xivihs30qi5vkhigg323a9m62k8jwf4a1qjfk";
         authors = [ "Anthony Ramine <n.oxyde@gmail.com>" ];
         dependencies = [
-          {
-            name = "form_urlencoded";
-            packageId = "form_urlencoded";
-          }
-          {
-            name = "itoa";
-            packageId = "itoa";
-          }
-          {
-            name = "ryu";
-            packageId = "ryu";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-          }
+          "form_urlencoded"
+          "itoa"
+          "ryu"
+          "serde"
         ];
 
       };
@@ -36548,10 +34507,7 @@ rec {
         sha256 = "10xjj843v31ghsksd9sl9y12qfc48157j1xpb8v1ml39jy0psl57";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "cpufeatures";
             packageId = "cpufeatures 0.2.17";
@@ -36589,10 +34545,7 @@ rec {
         sha256 = "072jwg7zdqv4b9v2mlprss2idxmwijcgq8s4hfzn8a6563a86042";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "cpufeatures";
             packageId = "cpufeatures 0.3.2";
@@ -36704,14 +34657,8 @@ rec {
           "Masaki Hara <ackie.h.gmai@gmail.com>"
         ];
         dependencies = [
-          {
-            name = "errno";
-            packageId = "errno";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "errno"
+          "libc"
         ];
 
       };
@@ -36860,10 +34807,7 @@ rec {
         readme = "README.md";
         sha256 = "1b1lfid1326df2aq4cjqz7jv63m3i21czrgks7fxgyvm4hyzxgbz";
         dependencies = [
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "bytemuck"
           {
             name = "read-fonts";
             packageId = "read-fonts 0.37.0";
@@ -36895,10 +34839,7 @@ rec {
         readme = "README.md";
         sha256 = "0s5a3fnyrxfv514vjjrn268lyhihmh5nb9fyv7cp4ghx5gbbg6l1";
         dependencies = [
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "bytemuck"
           {
             name = "read-fonts";
             packageId = "read-fonts 0.41.0";
@@ -36930,10 +34871,7 @@ rec {
         readme = "README.md";
         sha256 = "1zlxywq79xpg0lym44xg8vpp8rhn3h7pgj3q18yhcfh2lrwacnz8";
         dependencies = [
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "bytemuck"
           {
             name = "once_cell";
             packageId = "once_cell";
@@ -37006,10 +34944,7 @@ rec {
         sha256 = "0f20xf53zaysx9ydzkwwqm6hsjyb8lj2j6amhg57iln3jcy8rmdx";
         authors = [ "Orson Peters <orsonpeters@gmail.com>" ];
         buildDependencies = [
-          {
-            name = "version_check";
-            packageId = "version_check";
-          }
+          "version_check"
         ];
         features = {
           "default" = [ "std" ];
@@ -37055,43 +34990,19 @@ rec {
         sha256 = "17srgkyzswns43cnqcfb1846a8nsna47qj7wrk1rj8c9c3id6fx3";
         authors = [ "Stjepan Glavina <stjepang@gmail.com>" ];
         dependencies = [
-          {
-            name = "async-channel";
-            packageId = "async-channel";
-          }
-          {
-            name = "async-executor";
-            packageId = "async-executor";
-          }
-          {
-            name = "async-fs";
-            packageId = "async-fs";
-          }
-          {
-            name = "async-io";
-            packageId = "async-io";
-          }
-          {
-            name = "async-lock";
-            packageId = "async-lock";
-          }
-          {
-            name = "async-net";
-            packageId = "async-net";
-          }
+          "async-channel"
+          "async-executor"
+          "async-fs"
+          "async-io"
+          "async-lock"
+          "async-net"
           {
             name = "async-process";
             packageId = "async-process";
             target = { target, features }: (!("espidf" == target."os" or null));
           }
-          {
-            name = "blocking";
-            packageId = "blocking";
-          }
-          {
-            name = "futures-lite";
-            packageId = "futures-lite";
-          }
+          "blocking"
+          "futures-lite"
         ];
 
       };
@@ -37357,22 +35268,13 @@ rec {
         sha256 = "03z7km2kzlwiv2r2qifq5riv4g8phazwng9wnvs3py3lzainnxxz";
         authors = [ "The Servo Project Developers" ];
         dependencies = [
-          {
-            name = "new_debug_unreachable";
-            packageId = "new_debug_unreachable";
-          }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
+          "new_debug_unreachable"
+          "parking_lot"
           {
             name = "phf_shared";
             packageId = "phf_shared 0.11.3";
           }
-          {
-            name = "precomputed-hash";
-            packageId = "precomputed-hash";
-          }
+          "precomputed-hash"
           {
             name = "serde";
             packageId = "serde";
@@ -37407,14 +35309,8 @@ rec {
             name = "phf_shared";
             packageId = "phf_shared 0.11.3";
           }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
         ];
 
       };
@@ -37470,14 +35366,8 @@ rec {
             name = "heck";
             packageId = "heck 0.5.0";
           }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -37529,10 +35419,7 @@ rec {
             packageId = "kurbo";
             usesDefaultFeatures = false;
           }
-          {
-            name = "siphasher";
-            packageId = "siphasher";
-          }
+          "siphasher"
         ];
         features = {
           "default" = [ "std" ];
@@ -37621,10 +35508,7 @@ rec {
             optional = true;
             usesDefaultFeatures = false;
           }
-          {
-            name = "unicode-ident";
-            packageId = "unicode-ident";
-          }
+          "unicode-ident"
         ];
         features = {
           "default" = [
@@ -37674,10 +35558,7 @@ rec {
             optional = true;
             usesDefaultFeatures = false;
           }
-          {
-            name = "unicode-ident";
-            packageId = "unicode-ident";
-          }
+          "unicode-ident"
         ];
         features = {
           "default" = [
@@ -37938,10 +35819,7 @@ rec {
             name = "core-foundation";
             packageId = "core-foundation 0.9.4";
           }
-          {
-            name = "system-configuration-sys";
-            packageId = "system-configuration-sys";
-          }
+          "system-configuration-sys"
         ];
 
       };
@@ -37952,14 +35830,8 @@ rec {
         sha256 = "1i5sqrmgy58l4704hibjbl36hclddglh73fb3wx95jnmrq81n7cf";
         authors = [ "Mullvad VPN" ];
         dependencies = [
-          {
-            name = "core-foundation-sys";
-            packageId = "core-foundation-sys";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "core-foundation-sys"
+          "libc"
         ];
 
       };
@@ -38049,22 +35921,10 @@ rec {
           "michael.laifx <cihv2@163.com>"
         ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "core-foundation-sys";
-            packageId = "core-foundation-sys";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
-          {
-            name = "objc";
-            packageId = "objc";
-          }
+          "cfg-if"
+          "core-foundation-sys"
+          "libc"
+          "objc"
         ];
         features = {
           "all" = [
@@ -38114,10 +35974,7 @@ rec {
               "UI_Notifications"
             ];
           }
-          {
-            name = "windows-version";
-            packageId = "windows-version";
-          }
+          "windows-version"
         ];
 
       };
@@ -38134,10 +35991,7 @@ rec {
           "Jason White <me@jasonwhite.io>"
         ];
         dependencies = [
-          {
-            name = "fastrand";
-            packageId = "fastrand";
-          }
+          "fastrand"
           {
             name = "getrandom";
             packageId = "getrandom 0.3.4";
@@ -38190,18 +36044,9 @@ rec {
           "Chris Morgan <me@chrismorgan.info>"
         ];
         dependencies = [
-          {
-            name = "futf";
-            packageId = "futf";
-          }
-          {
-            name = "mac";
-            packageId = "mac";
-          }
-          {
-            name = "utf-8";
-            packageId = "utf-8";
-          }
+          "futf"
+          "mac"
+          "utf-8"
         ];
         features = {
           "encoding" = [ "dep:encoding" ];
@@ -38268,14 +36113,8 @@ rec {
         procMacro = true;
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -38291,14 +36130,8 @@ rec {
         procMacro = true;
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -38325,10 +36158,7 @@ rec {
             packageId = "flate2";
             optional = true;
           }
-          {
-            name = "half";
-            packageId = "half";
-          }
+          "half"
           {
             name = "quick-error";
             packageId = "quick-error 2.0.1";
@@ -38377,14 +36207,8 @@ rec {
           "Time contributors"
         ];
         dependencies = [
-          {
-            name = "deranged";
-            packageId = "deranged";
-          }
-          {
-            name = "num-conv";
-            packageId = "num-conv";
-          }
+          "deranged"
+          "num-conv"
           {
             name = "powerfmt";
             packageId = "powerfmt";
@@ -38396,10 +36220,7 @@ rec {
             optional = true;
             usesDefaultFeatures = false;
           }
-          {
-            name = "time-core";
-            packageId = "time-core";
-          }
+          "time-core"
         ];
         features = {
           "alloc" = [ "serde_core?/alloc" ];
@@ -38485,10 +36306,7 @@ rec {
         sha256 = "0dq2x0hjffmixgyf6xv9wgsbcxkd65ld0wrfqmagji8a829kg79c";
         authors = [ "debris <marek.kotewicz@gmail.com>" ];
         dependencies = [
-          {
-            name = "crunchy";
-            packageId = "crunchy";
-          }
+          "crunchy"
         ];
         features = {
           "default" = [ ];
@@ -38519,10 +36337,7 @@ rec {
         sha256 = "1sliba6ghl038ig7r4wds7aq9v5x1swmdqxh1xipylpmm9gfxzs7";
         authors = [ "Yevhenii Reizner <razrfalcon@gmail.com>" ];
         dependencies = [
-          {
-            name = "arrayref";
-            packageId = "arrayref";
-          }
+          "arrayref"
           {
             name = "arrayvec";
             packageId = "arrayvec";
@@ -38533,14 +36348,8 @@ rec {
             packageId = "bytemuck";
             features = [ "aarch64_simd" ];
           }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "cfg-if"
+          "log"
           {
             name = "png";
             packageId = "png";
@@ -38580,14 +36389,8 @@ rec {
         sha256 = "1fgfzl0mzf2vfcqk3817wxynhmvcza05jg2r0rysdk5c7xf3djpd";
         authors = [ "Yevhenii Reizner <razrfalcon@gmail.com>" ];
         dependencies = [
-          {
-            name = "arrayref";
-            packageId = "arrayref";
-          }
-          {
-            name = "bytemuck";
-            packageId = "bytemuck";
-          }
+          "arrayref"
+          "bytemuck"
           {
             name = "strict-num";
             packageId = "strict-num";
@@ -38653,14 +36456,8 @@ rec {
         sha256 = "1g5n77cqkdh9hy75zdb01adxn45mkh9y40wdr7l68xpz35gnnkdy";
         authors = [ "Brook Heisler <brookheisler@gmail.com>" ];
         dependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
+          "serde"
+          "serde_json"
         ];
 
       };
@@ -38745,10 +36542,7 @@ rec {
               "os-ext"
             ];
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
           {
             name = "socket2";
             packageId = "socket2";
@@ -38871,10 +36665,7 @@ rec {
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
-          {
-            name = "tokio";
-            packageId = "tokio";
-          }
+          "tokio"
         ];
         features = {
           "aws-lc-rs" = [ "aws_lc_rs" ];
@@ -38904,10 +36695,7 @@ rec {
         sha256 = "05bndwj4lrycixadgs8gxpfzvhal52n79yy7y8snpqnvc27r9qm7";
         authors = [ "Yilin Chen <sticnarf@gmail.com>" ];
         dependencies = [
-          {
-            name = "either";
-            packageId = "either";
-          }
+          "either"
           {
             name = "futures-util";
             packageId = "futures-util";
@@ -38945,28 +36733,16 @@ rec {
         sha256 = "0jwagxx9vr940rlxjh0y7zimd2cbxqbjym5nz73byvm93d2wyr74";
         authors = [ "Tokio Contributors <team@tokio.rs>" ];
         dependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "futures-core";
-            packageId = "futures-core";
-          }
-          {
-            name = "futures-sink";
-            packageId = "futures-sink";
-          }
+          "bytes"
+          "futures-core"
+          "futures-sink"
           {
             name = "libc";
             packageId = "libc";
             optional = true;
             target = { target, features }: (target."unix" or false);
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
           {
             name = "tokio";
             packageId = "tokio";
@@ -39027,10 +36803,7 @@ rec {
         readme = "README.md";
         sha256 = "0qnkrq4lm2sdhp3l6cb6f26i8zbnhqb7mhbmksd550wxdfcyn6yw";
         dependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-          }
+          "serde"
           {
             name = "serde_spanned";
             packageId = "serde_spanned 0.6.9";
@@ -39426,14 +37199,8 @@ rec {
             packageId = "tokio";
             optional = true;
           }
-          {
-            name = "tower-layer";
-            packageId = "tower-layer";
-          }
-          {
-            name = "tower-service";
-            packageId = "tower-service";
-          }
+          "tower-layer"
+          "tower-service"
         ];
         features = {
           "balance" = [
@@ -39591,10 +37358,7 @@ rec {
             packageId = "log";
             optional = true;
           }
-          {
-            name = "pin-project-lite";
-            packageId = "pin-project-lite";
-          }
+          "pin-project-lite"
           {
             name = "tracing-attributes";
             packageId = "tracing-attributes";
@@ -39639,14 +37403,8 @@ rec {
           "David Barsky <dbarsky@amazon.com>"
         ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -39822,35 +37580,17 @@ rec {
             requiredFeatures = [ ];
           }
         ];
-        localCrate = {
-          relativePath = "/crates/two-blinks-logo";
-          src = localCratesSrc "/crates/two-blinks-logo";
-        };
-        # The source with the default filter. With `localCratesFileset`, the
-        # crate is built from `internal.filesetLocalCrateSrc` instead.
-        src = lib.cleanSourceWith {
-          filter = internal.sourceFilter;
-          src = localCrate.src;
-        };
+        localCrate = "/crates/two-blinks-logo";
         libName = "two-blinks-logo";
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "gpui-pre";
             packageId = "gpui-pre";
             rename = "gpui";
           }
-          {
-            name = "two-reel";
-            packageId = "two-reel";
-          }
-          {
-            name = "two-reel-motion";
-            packageId = "two-reel-motion";
-          }
+          "two-reel"
+          "two-reel-motion"
           {
             name = "two-reel-web";
             packageId = "two-reel-web";
@@ -39894,21 +37634,9 @@ rec {
             unused_qualifications = "warn";
           };
         };
-        localCrate = {
-          relativePath = "/crates/harness";
-          src = localCratesSrc "/crates/harness";
-        };
-        # The source with the default filter. With `localCratesFileset`, the
-        # crate is built from `internal.filesetLocalCrateSrc` instead.
-        src = lib.cleanSourceWith {
-          filter = internal.sourceFilter;
-          src = localCrate.src;
-        };
+        localCrate = "/crates/harness";
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "clap";
             packageId = "clap";
@@ -39957,28 +37685,16 @@ rec {
             usesDefaultFeatures = false;
             features = [ "png" ];
           }
-          {
-            name = "jiff";
-            packageId = "jiff";
-          }
+          "jiff"
           {
             name = "rustix";
             packageId = "rustix";
             target = { target, features }: (target."unix" or false);
             features = [ "process" ];
           }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "shlex";
-            packageId = "shlex";
-          }
-          {
-            name = "two-reel-motion";
-            packageId = "two-reel-motion";
-          }
+          "serde_json"
+          "shlex"
+          "two-reel-motion"
         ];
 
       };
@@ -40017,16 +37733,7 @@ rec {
             unused_qualifications = "warn";
           };
         };
-        localCrate = {
-          relativePath = "/crates/motion";
-          src = localCratesSrc "/crates/motion";
-        };
-        # The source with the default filter. With `localCratesFileset`, the
-        # crate is built from `internal.filesetLocalCrateSrc` instead.
-        src = lib.cleanSourceWith {
-          filter = internal.sourceFilter;
-          src = localCrate.src;
-        };
+        localCrate = "/crates/motion";
 
       };
       "two-reel-web" = rec {
@@ -40064,16 +37771,7 @@ rec {
             unused_qualifications = "warn";
           };
         };
-        localCrate = {
-          relativePath = "/crates/web";
-          src = localCratesSrc "/crates/web";
-        };
-        # The source with the default filter. With `localCratesFileset`, the
-        # crate is built from `internal.filesetLocalCrateSrc` instead.
-        src = lib.cleanSourceWith {
-          filter = internal.sourceFilter;
-          src = localCrate.src;
-        };
+        localCrate = "/crates/web";
         dependencies = [
           {
             name = "anyhow";
@@ -40149,10 +37847,7 @@ rec {
           "Harald Hoyer <harald@redhat.com>"
         ];
         dependencies = [
-          {
-            name = "memoffset";
-            packageId = "memoffset";
-          }
+          "memoffset"
           {
             name = "tempfile";
             packageId = "tempfile";
@@ -40416,10 +38111,7 @@ rec {
             packageId = "base64 0.23.1";
             optional = true;
           }
-          {
-            name = "data-url";
-            packageId = "data-url";
-          }
+          "data-url"
           {
             name = "flate2";
             packageId = "flate2";
@@ -40438,35 +38130,17 @@ rec {
             packageId = "harfrust 0.12.0";
             optional = true;
           }
-          {
-            name = "imagesize";
-            packageId = "imagesize";
-          }
-          {
-            name = "kurbo";
-            packageId = "kurbo";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "imagesize"
+          "kurbo"
+          "log"
           {
             name = "pico-args";
             packageId = "pico-args";
             features = [ "eq-separator" ];
           }
-          {
-            name = "roxmltree";
-            packageId = "roxmltree";
-          }
-          {
-            name = "simplecss";
-            packageId = "simplecss";
-          }
-          {
-            name = "siphasher";
-            packageId = "siphasher";
-          }
+          "roxmltree"
+          "simplecss"
+          "siphasher"
           {
             name = "skrifa";
             packageId = "skrifa 0.44.0";
@@ -40474,18 +38148,9 @@ rec {
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
-          {
-            name = "strict-num";
-            packageId = "strict-num";
-          }
-          {
-            name = "svgtypes";
-            packageId = "svgtypes";
-          }
-          {
-            name = "tiny-skia-path";
-            packageId = "tiny-skia-path";
-          }
+          "strict-num"
+          "svgtypes"
+          "tiny-skia-path"
           {
             name = "unicode-bidi";
             packageId = "unicode-bidi";
@@ -40579,10 +38244,7 @@ rec {
         sha256 = "1w7d0f7xc46qfmb7m6zy5y6in1mblmzbhcyhx766zhkiwp9xjfxg";
         authors = [ "Henri Sivonen <hsivonen@hsivonen.fi>" ];
         dependencies = [
-          {
-            name = "utf_types";
-            packageId = "utf_types";
-          }
+          "utf_types"
         ];
 
       };
@@ -40730,14 +38392,8 @@ rec {
         sha256 = "1qkvb4ks33zck931vzqckjn36hkngj6l2cwmvfsnlpc7r0kpfsv6";
         authors = [ "Luca Barbato <lu_zero@gentoo.org>" ];
         dependencies = [
-          {
-            name = "aligned-vec";
-            packageId = "aligned-vec";
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
+          "aligned-vec"
+          "num-traits"
           {
             name = "wasm-bindgen";
             packageId = "wasm-bindgen";
@@ -40780,10 +38436,7 @@ rec {
             packageId = "libc";
             target = { target, features }: ("windows" == target."os" or null);
           }
-          {
-            name = "vswhom-sys";
-            packageId = "vswhom-sys";
-          }
+          "vswhom-sys"
         ];
 
       };
@@ -40798,10 +38451,7 @@ rec {
           "forrestsmithfb <forrest.smith@fb.com>"
         ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
         buildDependencies = [
           {
@@ -40849,10 +38499,7 @@ rec {
         sha256 = "00sl8ykyfwcpr9xwdjh1nawdkjhz0238a398h94n1i2jfidjjbml";
         authors = [ "Andrew Gallant <jamslam@gmail.com>" ];
         dependencies = [
-          {
-            name = "same-file";
-            packageId = "same-file";
-          }
+          "same-file"
           {
             name = "winapi-util";
             packageId = "winapi-util";
@@ -40869,10 +38516,7 @@ rec {
         sha256 = "02zdlaqarwm9x3z1l0vm61mv8f6mv0kp4izgnxlfibqhv46xsk7c";
         authors = [ "Sean McArthur <sean@seanmonstar.com>" ];
         dependencies = [
-          {
-            name = "try-lock";
-            packageId = "try-lock";
-          }
+          "try-lock"
         ];
 
       };
@@ -40933,18 +38577,9 @@ rec {
         sha256 = "071xi9mqha1vdrxsjgndjgcf0azkl8g5yahkn2qbiiynvla1q650";
         authors = [ "The wasm-bindgen Developers" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "wasm-bindgen-macro";
-            packageId = "wasm-bindgen-macro";
-          }
-          {
-            name = "wasm-bindgen-shared";
-            packageId = "wasm-bindgen-shared";
-          }
+          "cfg-if"
+          "wasm-bindgen-macro"
+          "wasm-bindgen-shared"
         ];
         buildDependencies = [
           {
@@ -41023,14 +38658,8 @@ rec {
         procMacro = true;
         authors = [ "The wasm-bindgen Developers" ];
         dependencies = [
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "wasm-bindgen-macro-support";
-            packageId = "wasm-bindgen-macro-support";
-          }
+          "quote"
+          "wasm-bindgen-macro-support"
         ];
         features = {
           "strict-macro" = [ "wasm-bindgen-macro-support/strict-macro" ];
@@ -41043,18 +38672,9 @@ rec {
         sha256 = "0fm58fh6gkhlmi15rhzvcgz35x5s6kkvi9ik3s1vsmg4h11bb91c";
         authors = [ "The wasm-bindgen Developers" ];
         dependencies = [
-          {
-            name = "bumpalo";
-            packageId = "bumpalo";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "bumpalo"
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -41065,10 +38685,7 @@ rec {
               "extra-traits"
             ];
           }
-          {
-            name = "wasm-bindgen-shared";
-            packageId = "wasm-bindgen-shared";
-          }
+          "wasm-bindgen-shared"
         ];
         features = {
           "extra-traits" = [ "syn/extra-traits" ];
@@ -41082,10 +38699,7 @@ rec {
         sha256 = "17iq85zyk1z7hq533c0apj5ix0y0ks35fbszxv31cl3jk0vrq7rv";
         authors = [ "The wasm-bindgen Developers" ];
         dependencies = [
-          {
-            name = "unicode-ident";
-            packageId = "unicode-ident";
-          }
+          "unicode-ident"
         ];
 
       };
@@ -41109,18 +38723,9 @@ rec {
               "sink"
             ];
           }
-          {
-            name = "js-sys";
-            packageId = "js-sys";
-          }
-          {
-            name = "wasm-bindgen";
-            packageId = "wasm-bindgen";
-          }
-          {
-            name = "wasm-bindgen-futures";
-            packageId = "wasm-bindgen-futures";
-          }
+          "js-sys"
+          "wasm-bindgen"
+          "wasm-bindgen-futures"
           {
             name = "web-sys";
             packageId = "web-sys";
@@ -41160,10 +38765,7 @@ rec {
         sha256 = "0y50cw56f09cdcsinbbl94naz91xf7iqaj87s4f7py6zmm71pa9q";
         authors = [ "Elinor Berger <elinor@safaradeg.net>" ];
         dependencies = [
-          {
-            name = "downcast-rs";
-            packageId = "downcast-rs";
-          }
+          "downcast-rs"
           {
             name = "log";
             packageId = "log";
@@ -41193,16 +38795,10 @@ rec {
               "const_new"
             ];
           }
-          {
-            name = "wayland-sys";
-            packageId = "wayland-sys";
-          }
+          "wayland-sys"
         ];
         buildDependencies = [
-          {
-            name = "cc";
-            packageId = "cc";
-          }
+          "cc"
         ];
         features = {
           "client_system" = [
@@ -41247,14 +38843,8 @@ rec {
             packageId = "rustix";
             features = [ "event" ];
           }
-          {
-            name = "wayland-backend";
-            packageId = "wayland-backend";
-          }
-          {
-            name = "wayland-scanner";
-            packageId = "wayland-scanner";
-          }
+          "wayland-backend"
+          "wayland-scanner"
         ];
         features = {
           "dlopen" = [ "wayland-backend/dlopen" ];
@@ -41276,14 +38866,8 @@ rec {
             packageId = "rustix";
             features = [ "shm" ];
           }
-          {
-            name = "wayland-client";
-            packageId = "wayland-client";
-          }
-          {
-            name = "xcursor";
-            packageId = "xcursor";
-          }
+          "wayland-client"
+          "xcursor"
         ];
 
       };
@@ -41299,19 +38883,13 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "wayland-backend";
-            packageId = "wayland-backend";
-          }
+          "wayland-backend"
           {
             name = "wayland-client";
             packageId = "wayland-client";
             optional = true;
           }
-          {
-            name = "wayland-scanner";
-            packageId = "wayland-scanner";
-          }
+          "wayland-scanner"
         ];
         features = {
           "client" = [ "wayland-client" ];
@@ -41338,23 +38916,14 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "wayland-backend";
-            packageId = "wayland-backend";
-          }
+          "wayland-backend"
           {
             name = "wayland-client";
             packageId = "wayland-client";
             optional = true;
           }
-          {
-            name = "wayland-protocols";
-            packageId = "wayland-protocols";
-          }
-          {
-            name = "wayland-scanner";
-            packageId = "wayland-scanner";
-          }
+          "wayland-protocols"
+          "wayland-scanner"
         ];
         features = {
           "client" = [
@@ -41385,23 +38954,14 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "wayland-backend";
-            packageId = "wayland-backend";
-          }
+          "wayland-backend"
           {
             name = "wayland-client";
             packageId = "wayland-client";
             optional = true;
           }
-          {
-            name = "wayland-protocols";
-            packageId = "wayland-protocols";
-          }
-          {
-            name = "wayland-scanner";
-            packageId = "wayland-scanner";
-          }
+          "wayland-protocols"
+          "wayland-scanner"
         ];
         features = {
           "client" = [
@@ -41429,18 +38989,9 @@ rec {
         procMacro = true;
         authors = [ "Elinor Berger <elinor@safaradeg.net>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quick-xml";
-            packageId = "quick-xml";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quick-xml"
+          "quote"
         ];
 
       };
@@ -41469,10 +39020,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "pkg-config";
-            packageId = "pkg-config";
-          }
+          "pkg-config"
         ];
         features = {
           "client" = [
@@ -43260,14 +40808,8 @@ rec {
               "min_const_generics"
             ];
           }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "document-features";
-            packageId = "document-features";
-          }
+          "cfg-if"
+          "document-features"
           {
             name = "hashbrown";
             packageId = "hashbrown 0.17.2";
@@ -43286,10 +40828,7 @@ rec {
               { target, features }:
               (("wasm32" == target."arch" or null) && (!("emscripten" == target."os" or null)));
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "naga";
             packageId = "naga";
@@ -43335,10 +40874,7 @@ rec {
             packageId = "smallvec";
             target = { target, features }: ("emscripten" == target."os" or null);
           }
-          {
-            name = "static_assertions";
-            packageId = "static_assertions";
-          }
+          "static_assertions"
           {
             name = "wasm-bindgen";
             packageId = "wasm-bindgen";
@@ -43423,10 +40959,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
-          }
+          "cfg_aliases"
         ];
         features = {
           "angle" = [ "wgpu-core?/angle" ];
@@ -43567,10 +41100,7 @@ rec {
               "min_const_generics"
             ];
           }
-          {
-            name = "document-features";
-            packageId = "document-features";
-          }
+          "document-features"
           {
             name = "hashbrown";
             packageId = "hashbrown 0.17.2";
@@ -43585,28 +41115,16 @@ rec {
             packageId = "indexmap";
             usesDefaultFeatures = false;
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "naga";
-            packageId = "naga";
-          }
-          {
-            name = "naga-types";
-            packageId = "naga-types";
-          }
+          "log"
+          "naga"
+          "naga-types"
           {
             name = "once_cell";
             packageId = "once_cell";
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
+          "parking_lot"
           {
             name = "portable-atomic";
             packageId = "portable-atomic";
@@ -43628,10 +41146,7 @@ rec {
             packageId = "rustc-hash 1.1.0";
             usesDefaultFeatures = false;
           }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
+          "smallvec"
           {
             name = "thiserror";
             packageId = "thiserror 2.0.21";
@@ -43670,14 +41185,8 @@ rec {
                 || ("freebsd" == target."os" or null)
               );
           }
-          {
-            name = "wgpu-hal";
-            packageId = "wgpu-hal";
-          }
-          {
-            name = "wgpu-naga-bridge";
-            packageId = "wgpu-naga-bridge";
-          }
+          "wgpu-hal"
+          "wgpu-naga-bridge"
           {
             name = "wgpu-types";
             packageId = "wgpu-types";
@@ -43685,10 +41194,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
-          }
+          "cfg_aliases"
         ];
         features = {
           "angle" = [ "wgpu-core-deps-apple/angle" ];
@@ -43931,10 +41437,7 @@ rec {
               "min_const_generics"
             ];
           }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "glow";
             packageId = "glow";
@@ -44007,18 +41510,9 @@ rec {
             optional = true;
             target = { target, features }: ("emscripten" == target."os" or null);
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "naga";
-            packageId = "naga";
-          }
-          {
-            name = "naga-types";
-            packageId = "naga-types";
-          }
+          "log"
+          "naga"
+          "naga-types"
           {
             name = "ndk-sys";
             packageId = "ndk-sys";
@@ -44198,10 +41692,7 @@ rec {
             target = { target, features }: (!("wasm32" == target."arch" or null));
             features = [ "union" ];
           }
-          {
-            name = "static_assertions";
-            packageId = "static_assertions";
-          }
+          "static_assertions"
           {
             name = "thiserror";
             packageId = "thiserror 2.0.21";
@@ -44244,10 +41735,7 @@ rec {
               "VideoFrame"
             ];
           }
-          {
-            name = "wgpu-naga-bridge";
-            packageId = "wgpu-naga-bridge";
-          }
+          "wgpu-naga-bridge"
           {
             name = "wgpu-types";
             packageId = "wgpu-types";
@@ -44276,10 +41764,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
-          }
+          "cfg_aliases"
         ];
         features = {
           "drm" = [ "dep:drm" ];
@@ -44405,10 +41890,7 @@ rec {
         sha256 = "17w66nvvhx7vp4lz8r97mpxjvwv4xjwd4b4ymi0cvmxad2njx9j4";
         authors = [ "gfx-rs developers" ];
         dependencies = [
-          {
-            name = "naga";
-            packageId = "naga";
-          }
+          "naga"
           {
             name = "wgpu-types";
             packageId = "wgpu-types";
@@ -44444,23 +41926,14 @@ rec {
             usesDefaultFeatures = false;
             target = { target, features }: ("wasm32" == target."arch" or null);
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "naga-types";
-            packageId = "naga-types";
-          }
+          "log"
+          "naga-types"
           {
             name = "raw-window-handle";
             packageId = "raw-window-handle";
             usesDefaultFeatures = false;
           }
-          {
-            name = "static_assertions";
-            packageId = "static_assertions";
-          }
+          "static_assertions"
           {
             name = "web-sys";
             packageId = "web-sys";
@@ -46939,14 +44412,8 @@ rec {
         sha256 = "091bi2fg3kgcy4l8vxzgxvarg31v6ak2r73y3bnbkpgyjlzgfk9s";
         authors = [ "NiiightmareXD" ];
         dependencies = [
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
-          {
-            name = "rayon";
-            packageId = "rayon";
-          }
+          "parking_lot"
+          "rayon"
           {
             name = "thiserror";
             packageId = "thiserror 2.0.21";
@@ -47215,14 +44682,8 @@ rec {
         procMacro = true;
         authors = [ "Microsoft" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -47279,14 +44740,8 @@ rec {
         procMacro = true;
         authors = [ "Microsoft" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -49311,10 +46766,7 @@ rec {
         sha256 = "046a5jpvc0yzr9c0wgik743k6yalr2f0bchy4c0nz7sazyh34vvx";
         authors = [ "Igor Shaula <gentoo90@gmail.com>" ];
         dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
+          "cfg-if"
           {
             name = "windows-sys";
             packageId = "windows-sys 0.61.2";
@@ -49423,16 +46875,10 @@ rec {
           "AltF02 <contact@altf2.dev>"
         ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
         ];
         buildDependencies = [
-          {
-            name = "pkg-config";
-            packageId = "pkg-config";
-          }
+          "pkg-config"
         ];
         features = {
           "all" = [
@@ -49478,10 +46924,7 @@ rec {
             packageId = "as-raw-xcb-connection";
             optional = true;
           }
-          {
-            name = "gethostname";
-            packageId = "gethostname";
-          }
+          "gethostname"
           {
             name = "libc";
             packageId = "libc";
@@ -49728,10 +47171,7 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
           {
             name = "x11";
             packageId = "x11";
@@ -49740,10 +47180,7 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "quick-xml";
-            packageId = "quick-xml";
-          }
+          "quick-xml"
         ];
         features = {
           "all-extensions" = [
@@ -49830,10 +47267,7 @@ rec {
         sha256 = "0k186cy9dcw999w74ak39f1cfp2xhgpywbp8nqvkq3y4c9q1miia";
         authors = [ "Riey <creeper844@gmail.com>" ];
         dependencies = [
-          {
-            name = "encoding_rs";
-            packageId = "encoding_rs";
-          }
+          "encoding_rs"
         ];
         features = {
           "default" = [ "std" ];
@@ -49873,19 +47307,13 @@ rec {
             packageId = "as-raw-xcb-connection";
             optional = true;
           }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
+          "libc"
           {
             name = "memmap2";
             packageId = "memmap2";
             optional = true;
           }
-          {
-            name = "xkeysym";
-            packageId = "xkeysym";
-          }
+          "xkeysym"
         ];
         features = {
           "as-raw-xcb-connection" = [ "dep:as-raw-xcb-connection" ];
@@ -49932,18 +47360,9 @@ rec {
         sha256 = "0sdz92vrcxfwv7yzai28y0wa9gswr6msjnksak0rp4cfbm02dfwv";
         authors = [ "The xml5ever project developers" ];
         dependencies = [
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "mac";
-            packageId = "mac";
-          }
-          {
-            name = "markup5ever";
-            packageId = "markup5ever";
-          }
+          "log"
+          "mac"
+          "markup5ever"
         ];
         features = {
         };
@@ -50003,20 +47422,11 @@ rec {
           "YesLogic Pty. Ltd. <info@yeslogic.com>"
         ];
         dependencies = [
-          {
-            name = "dlib";
-            packageId = "dlib";
-          }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
+          "dlib"
+          "once_cell"
         ];
         buildDependencies = [
-          {
-            name = "pkg-config";
-            packageId = "pkg-config";
-          }
+          "pkg-config"
         ];
         features = {
         };
@@ -50078,14 +47488,8 @@ rec {
         procMacro = true;
         authors = [ "Manish Goregaokar <manishsmail@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -50094,10 +47498,7 @@ rec {
               "visit"
             ];
           }
-          {
-            name = "synstructure";
-            packageId = "synstructure";
-          }
+          "synstructure"
         ];
 
       };
@@ -50109,10 +47510,7 @@ rec {
         sha256 = "01sram5sgwsg3x8mghx77cjbsfa2c10mar7fnzj23d2w0xybxd2x";
         authors = [ "Zeeshan Ali Khan <zeeshanak@gnome.org>" ];
         dependencies = [
-          {
-            name = "async-broadcast";
-            packageId = "async-broadcast";
-          }
+          "async-broadcast"
           {
             name = "async-executor";
             packageId = "async-executor";
@@ -50148,10 +47546,7 @@ rec {
             packageId = "async-task";
             optional = true;
           }
-          {
-            name = "async-trait";
-            packageId = "async-trait";
-          }
+          "async-trait"
           {
             name = "blocking";
             packageId = "blocking";
@@ -50162,34 +47557,22 @@ rec {
             packageId = "enumflags2";
             features = [ "serde" ];
           }
-          {
-            name = "event-listener";
-            packageId = "event-listener";
-          }
-          {
-            name = "futures-core";
-            packageId = "futures-core";
-          }
+          "event-listener"
+          "futures-core"
           {
             name = "futures-lite";
             packageId = "futures-lite";
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
-          {
-            name = "hex";
-            packageId = "hex";
-          }
+          "hex"
           {
             name = "libc";
             packageId = "libc";
             usesDefaultFeatures = false;
             target = { target, features }: (target."unix" or false);
           }
-          {
-            name = "ordered-stream";
-            packageId = "ordered-stream";
-          }
+          "ordered-stream"
           {
             name = "rustix";
             packageId = "rustix";
@@ -50206,14 +47589,8 @@ rec {
             packageId = "serde";
             features = [ "derive" ];
           }
-          {
-            name = "serde_repr";
-            packageId = "serde_repr";
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
+          "serde_repr"
+          "tracing"
           {
             name = "uds_windows";
             packageId = "uds_windows";
@@ -50249,10 +47626,7 @@ rec {
             name = "zbus_macros";
             packageId = "zbus_macros 5.19.0";
           }
-          {
-            name = "zbus_names";
-            packageId = "zbus_names";
-          }
+          "zbus_names"
           {
             name = "zvariant";
             packageId = "zvariant";
@@ -50327,10 +47701,7 @@ rec {
             packageId = "bitflags 2.13.2";
             optional = true;
           }
-          {
-            name = "endi";
-            packageId = "endi";
-          }
+          "endi"
           {
             name = "futures-core";
             packageId = "futures-core";
@@ -50548,14 +47919,8 @@ rec {
           "Tait Hoyem<tait@tait.tech>"
         ];
         dependencies = [
-          {
-            name = "zbus_xml";
-            packageId = "zbus_xml";
-          }
-          {
-            name = "zvariant";
-            packageId = "zvariant";
-          }
+          "zbus_xml"
+          "zvariant"
         ];
 
       };
@@ -50568,30 +47933,15 @@ rec {
         procMacro = true;
         authors = [ "Luuk van der Duim <luukvanderduim@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
           }
-          {
-            name = "zbus-lockstep";
-            packageId = "zbus-lockstep";
-          }
-          {
-            name = "zbus_xml";
-            packageId = "zbus_xml";
-          }
-          {
-            name = "zvariant";
-            packageId = "zvariant";
-          }
+          "zbus-lockstep"
+          "zbus_xml"
+          "zvariant"
         ];
 
       };
@@ -50607,18 +47957,9 @@ rec {
           "Zeeshan Ali Khan <zeeshanak@gnome.org>"
         ];
         dependencies = [
-          {
-            name = "proc-macro-crate";
-            packageId = "proc-macro-crate";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro-crate"
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -50630,18 +47971,9 @@ rec {
               "full"
             ];
           }
-          {
-            name = "zbus_names";
-            packageId = "zbus_names";
-          }
-          {
-            name = "zvariant";
-            packageId = "zvariant";
-          }
-          {
-            name = "zvariant_utils";
-            packageId = "zvariant_utils";
-          }
+          "zbus_names"
+          "zvariant"
+          "zvariant_utils"
         ];
         features = {
           "default" = [ ];
@@ -50667,14 +47999,8 @@ rec {
           "Zeeshan Ali Khan <zeeshanak@gnome.org>"
         ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -50685,10 +48011,7 @@ rec {
               "full"
             ];
           }
-          {
-            name = "zbus_utils";
-            packageId = "zbus_utils";
-          }
+          "zbus_utils"
         ];
         features = {
           "comms" = [ "syn/fold" ];
@@ -50800,14 +48123,8 @@ rec {
             name = "winnow";
             packageId = "winnow 1.0.5";
           }
-          {
-            name = "zbus_names";
-            packageId = "zbus_names";
-          }
-          {
-            name = "zvariant";
-            packageId = "zvariant";
-          }
+          "zbus_names"
+          "zvariant"
         ];
 
       };
@@ -50848,10 +48165,7 @@ rec {
             name = "bitflags";
             packageId = "bitflags 2.13.2";
           }
-          {
-            name = "byteorder";
-            packageId = "byteorder";
-          }
+          "byteorder"
           {
             name = "core-foundation";
             packageId = "core-foundation 0.10.1";
@@ -50887,10 +48201,7 @@ rec {
             usesDefaultFeatures = false;
             target = { target, features }: (builtins.elem "windows" target."family");
           }
-          {
-            name = "float-ord";
-            packageId = "float-ord";
-          }
+          "float-ord"
           {
             name = "freetype-sys";
             packageId = "freetype-sys";
@@ -50904,26 +48215,11 @@ rec {
                 )
               );
           }
-          {
-            name = "lazy_static";
-            packageId = "lazy_static";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "pathfinder_geometry";
-            packageId = "pathfinder_geometry";
-          }
-          {
-            name = "pathfinder_simd";
-            packageId = "pathfinder_simd";
-          }
+          "lazy_static"
+          "libc"
+          "log"
+          "pathfinder_geometry"
+          "pathfinder_simd"
           {
             name = "walkdir";
             packageId = "walkdir";
@@ -50986,10 +48282,7 @@ rec {
           "Pranav <pranav2000joglekar@gmail.com>"
         ];
         dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
+          "anyhow"
           {
             name = "cocoa";
             packageId = "cocoa";
@@ -51000,10 +48293,7 @@ rec {
             packageId = "core-graphics-helmer-fork";
             target = { target, features }: ("macos" == target."os" or null);
           }
-          {
-            name = "log";
-            packageId = "log";
-          }
+          "log"
           {
             name = "objc";
             packageId = "objc";
@@ -51026,10 +48316,7 @@ rec {
             packageId = "screencapturekit-sys";
             target = { target, features }: ("macos" == target."os" or null);
           }
-          {
-            name = "sysinfo";
-            packageId = "sysinfo";
-          }
+          "sysinfo"
           {
             name = "tao-core-video-sys";
             packageId = "tao-core-video-sys";
@@ -51230,14 +48517,8 @@ rec {
         sha256 = "152zqmh8f9dw9r8aifajs9q24i3pz4108ybj8p5wzcyfjqxwm6zq";
         procMacro = true;
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -51279,14 +48560,8 @@ rec {
         procMacro = true;
         authors = [ "Manish Goregaokar <manishsmail@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -51295,10 +48570,7 @@ rec {
               "visit"
             ];
           }
-          {
-            name = "synstructure";
-            packageId = "synstructure";
-          }
+          "synstructure"
         ];
 
       };
@@ -51339,14 +48611,8 @@ rec {
         procMacro = true;
         authors = [ "The RustCrypto Project Developers" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 2.0.119";
@@ -51484,14 +48750,8 @@ rec {
         procMacro = true;
         authors = [ "Manish Goregaokar <manishsmail@gmail.com>" ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -51715,10 +48975,7 @@ rec {
         sha256 = "15kjpn6pywxlwb8w5irfd68x31wi3mb4y1da8bqh7havh5drvg17";
         authors = [ "caleb <etemesicaleb@gmail.com>" ];
         dependencies = [
-          {
-            name = "zune-core";
-            packageId = "zune-core";
-          }
+          "zune-core"
         ];
         features = {
           "default" = [
@@ -51744,10 +49001,7 @@ rec {
         sha256 = "1dzvl7la92pc8qyaw9pgfpxgqhy6rn285yscnsn03dm4srn6vgw0";
         authors = [ "Zeeshan Ali Khan <zeeshanak@gnome.org>" ];
         dependencies = [
-          {
-            name = "endi";
-            packageId = "endi";
-          }
+          "endi"
           {
             name = "enumflags2";
             packageId = "enumflags2";
@@ -51773,14 +49027,8 @@ rec {
             packageId = "zcheapstr";
             features = [ "serde" ];
           }
-          {
-            name = "zvariant_derive";
-            packageId = "zvariant_derive";
-          }
-          {
-            name = "zvariant_utils";
-            packageId = "zvariant_utils";
-          }
+          "zvariant_derive"
+          "zvariant_utils"
         ];
         features = {
           "arrayvec" = [ "dep:arrayvec" ];
@@ -51815,18 +49063,9 @@ rec {
         procMacro = true;
         authors = [ "Zeeshan Ali Khan <zeeshanak@gnome.org>" ];
         dependencies = [
-          {
-            name = "proc-macro-crate";
-            packageId = "proc-macro-crate";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro-crate"
+          "proc-macro2"
+          "quote"
           {
             name = "syn";
             packageId = "syn 3.0.10";
@@ -51835,10 +49074,7 @@ rec {
               "full"
             ];
           }
-          {
-            name = "zvariant_utils";
-            packageId = "zvariant_utils";
-          }
+          "zvariant_utils"
         ];
         features = {
           "default" = [ ];
@@ -51860,14 +49096,8 @@ rec {
           "turbocooler <turbocooler@cocaine.ninja>"
         ];
         dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
+          "proc-macro2"
+          "quote"
           {
             name = "serde";
             packageId = "serde";
@@ -51895,75 +49125,19 @@ rec {
         ];
       };
     };
-
-    # The package ids of the workspace members, whose features are unified
-    # with featureUnification = "workspace".
-    workspaceMemberIds = [
-      "two-blinks-logo"
-      "two-reel"
-      "two-reel-motion"
-      "two-reel-web"
-    ];
-
-    # The feature options `cargo metadata` resolved the features of this file
-    # with (`resolvedDefaultFeatures`), from the options of `crate2nix
-    # generate`; the features that featureUnification = "metadata" builds.
-    cargoMetadataFeatureOptions = [ "--all-features" ];
-
-    # The cargo profiles of the workspace with the settings of the
-    # `[profile.*]` sections of the root Cargo.toml, `inherits` resolved.
-    # Cargo's built-in defaults are added with `cargoProfileDefaults`.
-    profilesFromCargoToml = {
-      bench = {
-        codegen-units = 16;
-        debug = false;
-        debug-assertions = false;
-        inherits = "release";
-        lto = false;
-        opt-level = 3;
-        overflow-checks = true;
-        strip = "none";
-      };
-      dev = {
-        debug = "line-tables-only";
-        package = {
-          "*" = {
-            debug = false;
-            opt-level = 2;
-          };
-        };
-      };
-      release = {
-        codegen-units = 16;
-        debug = false;
-        debug-assertions = false;
-        lto = false;
-        opt-level = 3;
-        overflow-checks = true;
-        strip = "none";
-      };
-      test = {
-        debug = "line-tables-only";
-        inherits = "dev";
-        package = {
-          "*" = {
-            debug = false;
-            opt-level = 2;
-          };
-        };
-      };
-    };
-
-    # The directories whose `.cargo/config.toml` is read with
-    # `dotCargoConfig = true`, innermost first: the workspace root and its
-    # parents, as far as they are in the same source.
-    dotCargoConfigDirs = [
-      ./.
-      ../.
-      ../..
-    ];
-    dotCargoConfigLib = cargoNixLib.dotCargoConfigLib { inherit lib; };
-
-    inherit crate2nixConfigLib;
   };
+in
+# The attributes of `cargoNix`, written out so that they can be listed
+# without calling the library (e.g. `callPackage` or `nix flake show` on a
+# file whose library is missing).
+{
+  inherit (cargoNix) workspaceMembers checks allWorkspaceMembersChecks;
+  inherit (cargoNix)
+    allWorkspaceMembers
+    defaultLocalCratesFileset
+    crate2nixConfig
+    crate2nixConfigCrates
+    crate2nixConfigLayers
+    internal
+    ;
 }
