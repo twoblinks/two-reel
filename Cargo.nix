@@ -72,8 +72,8 @@ let
   # * "public" attributes that we attempt to keep stable with new versions of
   #   crate2nix: `rootCrate` (if there is a root crate), `workspaceMembers`,
   #   `checks`, `allWorkspaceMembersChecks`,
-  #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembers`,
-  #   `crateGraph`, `crateGraphJson`,
+  #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembersDoc`,
+  #   `allWorkspaceMembers`, `crateGraph`, `crateGraphJson`,
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
   # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
@@ -37583,6 +37583,8 @@ let
           }
         ];
         hasLib = false;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/main.rs" ];
         localCrate = "/crates/two-blinks-logo";
         libName = "two-blinks-logo";
@@ -37639,6 +37641,8 @@ let
           };
         };
         hasLib = true;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/lib.rs" ];
         localCrate = "/crates/harness";
         dependencies = [
@@ -37740,6 +37744,8 @@ let
           };
         };
         hasLib = true;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/lib.rs" ];
         localCrate = "/crates/motion";
 
@@ -37780,6 +37786,8 @@ let
           };
         };
         hasLib = true;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/lib.rs" ];
         localCrate = "/crates/web";
         dependencies = [
@@ -49146,6 +49154,7 @@ in
     checks
     allWorkspaceMembersChecks
     allWorkspaceMembersTestBuildOnly
+    allWorkspaceMembersDoc
     ;
   inherit (cargoNix)
     allWorkspaceMembers
