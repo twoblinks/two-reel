@@ -1345,10 +1345,10 @@ let
       };
       "async-io" = rec {
         crateName = "async-io";
-        version = "2.6.0";
+        version = "2.7.0";
         edition = "2021";
         readme = "README.md";
-        sha256 = "1z16s18bm4jxlmp6rif38mvn55442yd3wjvdfhvx4hkgxf7qlss5";
+        sha256 = "11q0jn52qv3m0qb9jfqbxvzswz7q2phxx5a83y08xc9xbva55rm2";
         hasBuildScript = true;
         authors = [ "Stjepan Glavina <stjepang@gmail.com>" ];
         dependencies = [
@@ -1380,7 +1380,7 @@ let
           "slab"
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.61.2";
+            packageId = "windows-sys 0.101.0";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" ];
           }
@@ -2022,10 +2022,10 @@ let
       };
       "base62" = rec {
         crateName = "base62";
-        version = "2.2.6";
+        version = "2.3.0";
         edition = "2021";
         readme = "README.md";
-        sha256 = "08v30xcd89s0js4c4p8d53z5bbk7jb0cy5pck4m1a7v3x7f4g9m3";
+        sha256 = "1ydjh418xpywibmjbnmfvxw6f45xksicswbimf9h69cj8s3wisc4";
         authors = [
           "François Bernier <frankbernier@gmail.com>"
           "Chai T. Rex <ChaiTRex@users.noreply.github.com>"
@@ -2301,12 +2301,12 @@ let
         ];
 
       };
-      "block-buffer 0.12.2" = rec {
+      "block-buffer 0.12.3" = rec {
         crateName = "block-buffer";
-        version = "0.12.2";
+        version = "0.12.3";
         edition = "2024";
         readme = "README.md";
-        sha256 = "1myzf1ngq2j8awk0l42f02xf5pfwni1r6nkrzq3aci0br5q35xxh";
+        sha256 = "122yigwlqbd76zf6qqcl92y77wq9cwy7p6zz4731inn4gfyymrs3";
         authors = [ "RustCrypto Developers" ];
         dependencies = [
           "hybrid-array"
@@ -2888,10 +2888,10 @@ let
       };
       "cc" = rec {
         crateName = "cc";
-        version = "1.14.0";
+        version = "1.15.0";
         edition = "2021";
         readme = "README.md";
-        sha256 = "1jczkyxhhxcziakj06cjjzira10k9lpncdsfcj3mbjwvgw23pj72";
+        sha256 = "05gr4p5ibr6rv42p3553hg53ia1pjs30ppa811wq2nkaxbb43k3b";
         dependencies = [
           "find-msvc-tools"
           {
@@ -3922,7 +3922,7 @@ let
           "rangemap"
           {
             name = "rustc-hash";
-            packageId = "rustc-hash 2.1.4";
+            packageId = "rustc-hash 2.1.5";
             usesDefaultFeatures = false;
           }
           "self_cell"
@@ -4409,10 +4409,10 @@ let
       };
       "ctor" = rec {
         crateName = "ctor";
-        version = "1.0.14";
+        version = "1.0.15";
         edition = "2021";
         readme = "README.md";
-        sha256 = "1x70wiws6i947v3phh8b70hrdn17xyijp2wv863x12b4ygciwsga";
+        sha256 = "14k353yz8b1pmx6h4j7qz1v7wy4cza8imxgffnqj14yxxz9dskv3";
         authors = [ "Matt Mastracci <matthew@mastracci.com>" ];
         dependencies = [
           {
@@ -4757,7 +4757,7 @@ let
         dependencies = [
           {
             name = "block-buffer";
-            packageId = "block-buffer 0.12.2";
+            packageId = "block-buffer 0.12.3";
             optional = true;
           }
           {
@@ -9281,7 +9281,7 @@ let
           }
           {
             name = "rustc-hash";
-            packageId = "rustc-hash 2.1.4";
+            packageId = "rustc-hash 2.1.5";
           }
         ];
         features = {
@@ -12344,10 +12344,10 @@ let
       };
       "hyper-rustls" = rec {
         crateName = "hyper-rustls";
-        version = "0.27.10";
+        version = "0.27.11";
         edition = "2021";
         readme = "README.md";
-        sha256 = "0lvz2bxpphyxmkws5ysfnydvsd0q4smbwgy254g92irjf1afda6z";
+        sha256 = "1896b3zq2c897w64zyna811sjn3b7lkfkhfgj36vmvxjrvm381cw";
         dependencies = [
           "http"
           {
@@ -13862,10 +13862,10 @@ let
       };
       "inventory" = rec {
         crateName = "inventory";
-        version = "0.3.25";
+        version = "0.3.27";
         edition = "2021";
         readme = "README.md";
-        sha256 = "0z6d57l6pkan8sdr4j87fwk1rfih1awir6hwpy8ss8n84ql2ha39";
+        sha256 = "1zl728yx9bjzr109df00kawb7djz21pqx4ycsnxvabd34yz4252y";
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
           {
@@ -14341,10 +14341,10 @@ let
       };
       "jobserver" = rec {
         crateName = "jobserver";
-        version = "0.1.35";
+        version = "0.1.36";
         edition = "2021";
         readme = "README.md";
-        sha256 = "1crwgbb0wjph42ni4hqryjxlv4vlr0hyk81g76id9fpa56ysq00w";
+        sha256 = "1qhvlsb4gmdapmk9szfp4jqwq3xpa33rw7624nlyx7amgly2pkd1";
         authors = [ "Alex Crichton <alex@alexcrichton.com>" ];
         dependencies = [
           {
@@ -14506,10 +14506,10 @@ let
       };
       "kurbo" = rec {
         crateName = "kurbo";
-        version = "0.13.1";
+        version = "0.13.2";
         edition = "2024";
         readme = "README.md";
-        sha256 = "1qjhhjgwr9admlz6r1s7kp38dl8nbd95abhryrnr4av55z1xyq2b";
+        sha256 = "1v9p0b655a3m4s4mh6b55cdz6pzmhj1mi4a06a4bmhrij8c5a6fq";
         dependencies = [
           {
             name = "arrayvec";
@@ -14583,10 +14583,10 @@ let
       };
       "libc" = rec {
         crateName = "libc";
-        version = "0.2.191";
+        version = "0.2.192";
         edition = "2021";
         readme = "README.md";
-        sha256 = "02i4j7pjh129y92rijaia4576131fa2xjsii1dc3c1fnlv4qgkb5";
+        sha256 = "0223jax4v8rxd5qkll78qsig4y9892z73h2ccgfrxq3pad8bxk4c";
         hasBuildScript = true;
         features = {
           "default" = [ "std" ];
@@ -14737,10 +14737,10 @@ let
       };
       "link-section" = rec {
         crateName = "link-section";
-        version = "0.19.4";
+        version = "0.19.5";
         edition = "2021";
         readme = "README.md";
-        sha256 = "0g5xcvjhjs6v5ink84rv7syhw8gkab8p8ykp958j66iwcxbsx6jd";
+        sha256 = "01sk2miam9ga9vpqqhjhrl74ziv4gvg0lbv8yjz9xaqni29cglwi";
         authors = [ "Matt Mastracci <matthew@mastracci.com>" ];
         features = {
           "default" = [
@@ -15929,10 +15929,10 @@ let
       };
       "notify" = rec {
         crateName = "notify";
-        version = "9.0.0";
+        version = "9.0.1";
         edition = "2024";
         readme = "README.md";
-        sha256 = "0knwb68xdazhmafhj5y2nk7xqnqizr95s3lq45sk66mr26yxb0jl";
+        sha256 = "0zr5rqkr3kvv3jdp8k35fjmji0hhyxly39vnd9srhk1i3g7zb0g8";
         hasBuildScript = true;
         authors = [
           "Félix Saparelli <me@passcod.name>"
@@ -16050,7 +16050,7 @@ let
           "walkdir"
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.61.2";
+            packageId = "windows-sys 0.101.0";
             target = { target, features }: (target."windows" or false);
             features = [
               "Win32_System_Threading"
@@ -16098,10 +16098,10 @@ let
       };
       "notify-rust" = rec {
         crateName = "notify-rust";
-        version = "4.19.0";
+        version = "4.19.1";
         edition = "2021";
         readme = "README.md";
-        sha256 = "1wsx4gncs3ysrnz8lb60i13cl11lij0s59cdhmqvy2bq7dfmpnjp";
+        sha256 = "0ipgnjwx00pi5ldfaf8yrzpqcr8qibkr5hpvkyyqy0rrqlpbz3i1";
         authors = [ "Hendrik Sollich <hendrik@hoodie.de>" ];
         dependencies = [
           {
@@ -16130,7 +16130,7 @@ let
           }
           {
             name = "zbus";
-            packageId = "zbus 6.6.0";
+            packageId = "zbus 6.8.0";
             optional = true;
             usesDefaultFeatures = false;
             target = { target, features }: ((target."unix" or false) && (!("macos" == target."os" or null)));
@@ -29574,16 +29574,20 @@ let
       };
       "ordered-stream" = rec {
         crateName = "ordered-stream";
-        version = "0.2.0";
-        edition = "2018";
+        version = "0.2.1";
+        edition = "2024";
         readme = "README.md";
-        sha256 = "0l0xxp697q7wiix1gnfn66xsss7fdhfivl2k7bvpjs4i3lgb18ls";
+        sha256 = "07y4m01pqpx7m7jbnni4jdmqrby1731kn7cl7ib71lvbmd5k89vy";
         authors = [
           "Daniel De Graaf <code@danieldg.net>"
-          "Zeeshan Ali Khan <zeeshanak@gnome.org>"
+          "Zeeshan Ali Khan <zeenix@z-gala.xyz>"
         ];
         dependencies = [
-          "futures-core"
+          {
+            name = "futures-core";
+            packageId = "futures-core";
+            usesDefaultFeatures = false;
+          }
           "pin-project-lite"
         ];
 
@@ -30667,7 +30671,7 @@ let
         dependencies = [
           {
             name = "toml_edit";
-            packageId = "toml_edit 0.25.21+spec-1.1.0";
+            packageId = "toml_edit 0.25.22+spec-1.1.0";
             usesDefaultFeatures = false;
             features = [ "parse" ];
           }
@@ -31013,7 +31017,7 @@ let
           }
           {
             name = "rustc-hash";
-            packageId = "rustc-hash 2.1.4";
+            packageId = "rustc-hash 2.1.5";
           }
           {
             name = "rustls";
@@ -31161,7 +31165,7 @@ let
           }
           {
             name = "rustc-hash";
-            packageId = "rustc-hash 2.1.4";
+            packageId = "rustc-hash 2.1.5";
           }
           {
             name = "rustls";
@@ -31715,10 +31719,10 @@ let
       };
       "rangemap" = rec {
         crateName = "rangemap";
-        version = "1.9.0";
+        version = "1.10.0";
         edition = "2018";
         readme = "README.md";
-        sha256 = "025bxbx3c77hj38lgrrrj3gisk9pvzhgss20294641blij63mm7j";
+        sha256 = "1zdz9ph8kxcq38p02s2w49am849ylgazkkf985pljbfbmgy2vh19";
         authors = [ "Jeff Parsons <jeff@parsons.io>" ];
         features = {
           "ordered-float5" = [ "dep:ordered-float" ];
@@ -33202,12 +33206,12 @@ let
           "default" = [ "std" ];
         };
       };
-      "rustc-hash 2.1.4" = rec {
+      "rustc-hash 2.1.5" = rec {
         crateName = "rustc-hash";
-        version = "2.1.4";
+        version = "2.1.5";
         edition = "2021";
         readme = "README.md";
-        sha256 = "0dlkln5c9gdqciq2m6201gh5wl0x66yviv700ykldralapghshna";
+        sha256 = "1gzzk2dqja2fvpbpraf7mfv11hrb95ilw2r2iq6hr0xmckzlpwra";
         authors = [ "The Rust Project Developers" ];
         features = {
           "default" = [ "std" ];
@@ -35037,10 +35041,10 @@ let
       };
       "smallvec" = rec {
         crateName = "smallvec";
-        version = "1.16.6";
+        version = "1.16.7";
         edition = "2018";
         readme = "README.md";
-        sha256 = "0nbvgy2346gisl3kj8hh2dxvplhgzysx2mgcj2frbpnm6ljm8i1j";
+        sha256 = "0sxmdj8yx0p82jh2zyfdq3g4c37vj6pykghrdmyszqjkycvrnp54";
         authors = [ "The Servo Project Developers" ];
         features = {
           "arbitrary" = [ "dep:arbitrary" ];
@@ -36076,7 +36080,7 @@ let
           "fastrand"
           {
             name = "getrandom";
-            packageId = "getrandom 0.3.4";
+            packageId = "getrandom 0.4.4";
             optional = true;
             usesDefaultFeatures = false;
             target =
@@ -36577,10 +36581,10 @@ let
       };
       "tokio" = rec {
         crateName = "tokio";
-        version = "1.54.2";
+        version = "1.55.0";
         edition = "2021";
         readme = "README.md";
-        sha256 = "04kksrh2zimyd0177vb379h8v26aqd35y5jiv62mvhl69qyjsw7p";
+        sha256 = "07mgw9ywb5z2gpp2gw969lka32j58cvp6jmws5yygnvvis2imcpc";
         authors = [ "Tokio Contributors <team@tokio.rs>" ];
         dependencies = [
           {
@@ -36642,8 +36646,8 @@ let
             features = [ "all" ];
           }
           {
-            name = "windows-sys";
-            packageId = "windows-sys 0.61.2";
+            name = "windows-link";
+            packageId = "windows-link 0.101.0";
             optional = true;
             target = { target, features }: (target."windows" or false);
           }
@@ -36657,7 +36661,6 @@ let
             "io-std"
             "macros"
             "net"
-            "parking_lot"
             "process"
             "rt"
             "rt-multi-thread"
@@ -36682,11 +36685,7 @@ let
             "mio/os-ext"
             "mio/net"
             "socket2"
-            "windows-sys/Win32_Foundation"
-            "windows-sys/Win32_Security"
-            "windows-sys/Win32_Storage_FileSystem"
-            "windows-sys/Win32_System_Pipes"
-            "windows-sys/Win32_System_SystemServices"
+            "dep:windows-link"
           ];
           "parking_lot" = [ "dep:parking_lot" ];
           "process" = [
@@ -36696,9 +36695,7 @@ let
             "mio/os-ext"
             "mio/net"
             "signal-hook-registry"
-            "windows-sys/Win32_Foundation"
-            "windows-sys/Win32_System_Threading"
-            "windows-sys/Win32_System_WindowsProgramming"
+            "dep:windows-link"
           ];
           "rt-multi-thread" = [ "rt" ];
           "signal" = [
@@ -36707,8 +36704,7 @@ let
             "mio/net"
             "mio/os-ext"
             "signal-hook-registry"
-            "windows-sys/Win32_Foundation"
-            "windows-sys/Win32_System_Console"
+            "dep:windows-link"
           ];
           "signal-hook-registry" = [ "dep:signal-hook-registry" ];
           "socket2" = [ "dep:socket2" ];
@@ -36720,7 +36716,6 @@ let
           ];
           "tokio-macros" = [ "dep:tokio-macros" ];
           "tracing" = [ "dep:tracing" ];
-          "windows-sys" = [ "dep:windows-sys" ];
         };
         resolvedDefaultFeatures = [
           "bytes"
@@ -36734,7 +36729,6 @@ let
           "socket2"
           "sync"
           "time"
-          "windows-sys"
         ];
       };
       "tokio-rustls" = rec {
@@ -37138,12 +37132,12 @@ let
           "serde"
         ];
       };
-      "toml_edit 0.25.21+spec-1.1.0" = rec {
+      "toml_edit 0.25.22+spec-1.1.0" = rec {
         crateName = "toml_edit";
-        version = "0.25.21+spec-1.1.0";
+        version = "0.25.22+spec-1.1.0";
         edition = "2024";
         readme = "README.md";
-        sha256 = "1946x2mzf8x8f05cfw4i7qzj3ij83qjmrc36xi1z6nyy8smpsjc8";
+        sha256 = "0ycaf19fl7pasjx0bfjpin4bahjg96fmjd9khchy5a9h88bjz7kb";
         dependencies = [
           {
             name = "indexmap";
@@ -37429,10 +37423,10 @@ let
       };
       "tracing" = rec {
         crateName = "tracing";
-        version = "0.1.44";
+        version = "0.1.45";
         edition = "2018";
         readme = "README.md";
-        sha256 = "006ilqkg1lmfdh3xhg3z762izfwmxcvz0w7m4qx2qajbz9i1drv3";
+        sha256 = "0xqysxc81vwqnfxmvj0bvdhn8qcbnjyfzvv78hnspc9j731w8qcj";
         authors = [
           "Eliza Weisman <eliza@buoyant.io>"
           "Tokio Contributors <team@tokio.rs>"
@@ -45431,9 +45425,12 @@ let
           "Win32"
           "Win32_Foundation"
           "Win32_Globalization"
+          "Win32_NetworkManagement"
+          "Win32_NetworkManagement_IpHelper"
           "Win32_Networking"
           "Win32_Networking_WinSock"
           "Win32_Security"
+          "Win32_Security_Authorization"
           "Win32_Storage"
           "Win32_Storage_FileSystem"
           "Win32_System"
@@ -45441,6 +45438,7 @@ let
           "Win32_System_Console"
           "Win32_System_IO"
           "Win32_System_LibraryLoader"
+          "Win32_System_Memory"
           "Win32_System_Threading"
           "Win32_System_WindowsProgramming"
           "Win32_UI"
@@ -46287,12 +46285,10 @@ let
           "Win32_System_Diagnostics"
           "Win32_System_Diagnostics_Debug"
           "Win32_System_IO"
-          "Win32_System_LibraryLoader"
           "Win32_System_Memory"
           "Win32_System_Pipes"
           "Win32_System_Registry"
           "Win32_System_SystemInformation"
-          "Win32_System_SystemServices"
           "Win32_System_Threading"
           "Win32_System_Time"
           "Win32_System_WindowsProgramming"
@@ -47824,12 +47820,12 @@ let
           "blocking"
         ];
       };
-      "zbus 6.6.0" = rec {
+      "zbus 6.8.0" = rec {
         crateName = "zbus";
-        version = "6.6.0";
+        version = "6.8.0";
         edition = "2024";
         readme = "README.md";
-        sha256 = "1gha5i5hdwkjkichww0y5l5am5skpfj0ijk9g7a5h1fsm7qs43hy";
+        sha256 = "10lq373v0mi1f2r0az2i0sc4hs7f4qsa3c2bsq7jh8zxckmxmvws";
         authors = [ "Zeeshan Ali Khan <zeeshanak@gnome.org>" ];
         dependencies = [
           {
@@ -47866,18 +47862,6 @@ let
             optional = true;
           }
           {
-            name = "rustix";
-            packageId = "rustix";
-            optional = true;
-            usesDefaultFeatures = false;
-            target = { target, features }: ((target."unix" or false) || ("wasi" == target."os" or null));
-            features = [
-              "net"
-              "process"
-              "std"
-            ];
-          }
-          {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
@@ -47886,12 +47870,6 @@ let
             name = "serde_repr";
             packageId = "serde_repr";
             optional = true;
-          }
-          {
-            name = "socket2";
-            packageId = "socket2";
-            optional = true;
-            target = { target, features }: (!("wasi" == target."os" or null));
           }
           {
             name = "uds_windows";
@@ -47907,7 +47885,7 @@ let
           }
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.61.2";
+            packageId = "windows-sys 0.101.0";
             optional = true;
             target = { target, features }: (target."windows" or false);
             features = [
@@ -47929,7 +47907,7 @@ let
           }
           {
             name = "zbus_macros";
-            packageId = "zbus_macros 6.6.0";
+            packageId = "zbus_macros 6.8.0";
             usesDefaultFeatures = false;
           }
           {
@@ -47941,6 +47919,12 @@ let
             name = "zcheapstr";
             packageId = "zcheapstr";
             features = [ "serde" ];
+          }
+          {
+            name = "zocket";
+            packageId = "zocket";
+            optional = true;
+            target = { target, features }: (target."unix" or false);
           }
           {
             name = "zruntime";
@@ -47964,23 +47948,22 @@ let
             "zruntime/unblock"
             "dep:async-trait"
             "dep:libc"
+            "dep:zocket"
             "dep:windows-sys"
             "dep:uds_windows"
-            "dep:socket2"
           ];
           "core" = [
             "dep:bitflags"
             "zbus_macros/comms"
             "dep:serde_repr"
             "dep:uuid"
-            "dep:libc"
             "dep:windows-sys"
-            "dep:rustix"
             "dep:hex"
           ];
           "core-p2p" = [
             "core"
             "uuid?/v4"
+            "dep:zocket"
           ];
           "default" = [
             "default-rt"
@@ -47998,7 +47981,7 @@ let
             "zruntime/process"
           ];
           "handover" = [
-            "comms"
+            "service"
             "dep:zoter"
           ];
           "heapless" = [ "dep:heapless" ];
@@ -48034,6 +48017,7 @@ let
             "dep:tracing"
             "tokio?/tracing"
             "zruntime?/tracing"
+            "zoter?/tracing"
           ];
           "unixexec" = [
             "comms"
@@ -48128,12 +48112,12 @@ let
           "gvariant"
         ];
       };
-      "zbus_macros 6.6.0" = rec {
+      "zbus_macros 6.8.0" = rec {
         crateName = "zbus_macros";
-        version = "6.6.0";
+        version = "6.8.0";
         edition = "2024";
         readme = "README.md";
-        sha256 = "09hc881h48vvkyvq35w6c1h95bhawcvhhl8r7zr03zx5wcj1447n";
+        sha256 = "1s5ri3qgvc3pxzj361ns27nq9dq4zbhcr429z8173w0xvjfhbyhx";
         procMacro = true;
         authors = [
           "Marc-André Lureau <marcandre.lureau@redhat.com>"
@@ -48905,10 +48889,10 @@ let
       };
       "zlib-rs" = rec {
         crateName = "zlib-rs";
-        version = "0.6.9";
+        version = "0.6.10";
         edition = "2021";
         readme = "README.md";
-        sha256 = "1b2885zgfabfsn9i8xs9fh9j3l18w85h6wfk6kfxjxnpjn4r2xma";
+        sha256 = "057b5xl7fa58jc5h957ga8wbc85llykz9j52avprw09nfjzx0kky";
         features = {
           "__internal-fuzz" = [ "arbitrary" ];
           "__internal-test" = [ "quickcheck" ];
@@ -49072,10 +49056,10 @@ let
       };
       "zune-core" = rec {
         crateName = "zune-core";
-        version = "0.5.4";
+        version = "0.5.5";
         edition = "2021";
         readme = "README.md";
-        sha256 = "065cmk640gqh6wvaqqgfskg9a55byf58kg05n1bb877l8vhmx9n1";
+        sha256 = "0ls4vbhrpxjpsz20d6wi0p1mc5g9004dpqxs773jns8wdzyya51m";
         features = {
           "log" = [ "dep:log" ];
           "serde" = [ "dep:serde" ];
@@ -49084,10 +49068,10 @@ let
       };
       "zune-inflate" = rec {
         crateName = "zune-inflate";
-        version = "0.2.54";
+        version = "0.2.55";
         edition = "2021";
         readme = "README.md";
-        sha256 = "00kg24jh3zqa3i6rg6yksnb71bch9yi1casqydl00s7nw8pk7avk";
+        sha256 = "1jgac72jsbbbhc0jxh0r1s9f70svd5z97krdcm9f11x90pnaqss8";
         dependencies = [
           {
             name = "simd-adler32";
@@ -49113,10 +49097,10 @@ let
       };
       "zune-jpeg" = rec {
         crateName = "zune-jpeg";
-        version = "0.5.15";
+        version = "0.5.17";
         edition = "2021";
         readme = "README.md";
-        sha256 = "15kjpn6pywxlwb8w5irfd68x31wi3mb4y1da8bqh7havh5drvg17";
+        sha256 = "0rci90a30s0j2rmdbpi35fka6h1aywgy8iss53dgch131bjcxcbf";
         authors = [ "caleb <etemesicaleb@gmail.com>" ];
         dependencies = [
           "zune-core"
