@@ -33238,10 +33238,10 @@ let
       };
       "rustix" = rec {
         crateName = "rustix";
-        version = "1.1.6";
+        version = "1.1.7";
         edition = "2021";
         readme = "README.md";
-        sha256 = "1ajqv2zxmfms30hhvp5bdzpixn5xqnz7s871vpa56h99wm16grz5";
+        sha256 = "0l9g0w0gh6qsycbv2n86vq7bppzb1njjm7ay3fjxb2c9kihjiz3q";
         hasBuildScript = true;
         authors = [
           "Dan Gohman <dev@sunfishcode.online>"
@@ -33480,7 +33480,7 @@ let
           }
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.61.2";
+            packageId = "windows-sys 0.101.0";
             target = { target, features }: (target."windows" or false);
             features = [
               "Win32_Foundation"
