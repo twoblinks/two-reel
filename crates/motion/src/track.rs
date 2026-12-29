@@ -5,6 +5,8 @@ use crate::easing::CubicBezier;
 
 /// A value that moves to another: `self` at 0, `to` at 1.
 pub trait Lerp {
+    /// Interpolate from this value to `to`. The caller supplies progress
+    /// along the transition, after applying the easing curve.
     #[must_use]
     fn lerp(&self, to: &Self, t: f32) -> Self;
 }

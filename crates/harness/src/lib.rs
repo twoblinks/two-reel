@@ -108,6 +108,8 @@ pub trait Animation: 'static {
 
     /// The frame at `t` seconds, from 0 to [`Animation::duration`], with
     /// the settings' values, on a transparent canvas that it fills.
+    /// Seeking and rendering a still can request any time directly, so
+    /// compute the frame without relying on a previous call.
     fn frame(&self, t: f32, params: &Params) -> AnyElement;
 }
 
